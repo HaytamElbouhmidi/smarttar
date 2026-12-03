@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SmartTar v0.4.0 one-time signed Pacman repository setup."""
+"""SmartTar v0.4.1 one-time signed Pacman repository setup."""
 
 import argparse
 import contextlib
@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 
 
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 FINGERPRINT = "89EFC028E6A2EF984615453D47B7FD7E5F99031F"
 SERVER = "https://raw.githubusercontent.com/HaytamElbouhmidi/smarttar/packages/any"
 CONFIG = Path("/etc/pacman.conf")
@@ -344,6 +344,25 @@ def confirm(message):
     return answer in ("y", "yes")
 
 
+def print_upgrade_recovery():
+    """Explain an unsuccessful interactive system upgrade without guessing its cause."""
+    print("\nSmartTar setup could not finish because the system update did not complete.", file=sys.stderr)
+    print("Read Pacman's message above to see what stopped the update.", file=sys.stderr)
+    print("Your desktop preferences and installed apps have not been changed by SmartTar setup.", file=sys.stderr)
+    print("If Pacman asks to skip a package with dependency problems, choose No and cancel the update.", file=sys.stderr)
+    print("If the update was cancelled or the connection was interrupted, retry when ready.", file=sys.stderr)
+    print("For missing packages or dependency conflicts on CachyOS, try refreshing the mirrors:", file=sys.stderr)
+    print("  sudo cachyos-rate-mirrors", file=sys.stderr)
+    print("  sudo pacman -Syyu", file=sys.stderr)
+    print("Use the mirror command only on CachyOS if it is available. On Arch, follow the official update guidance.", file=sys.stderr)
+    print("For other ordinary update failures, start with the normal update command:", file=sys.stderr)
+    print("  sudo pacman -Syu", file=sys.stderr)
+    print("If Pacman reports an invalid signature or the problem persists, stop and seek help from your distribution.", file=sys.stderr)
+    print("Do not disable signature checks, skip dependencies, or force a partial upgrade.", file=sys.stderr)
+    print("After a successful full system update, retry from the SmartTar folder:", file=sys.stderr)
+    print("  bash install.sh", file=sys.stderr)
+
+
 def install_repository(key_path, config=CONFIG):
     original, details = read_regular(config, MAX_CONFIG, owner=0)
     _, managed = configuration_without_block(original)
@@ -356,6 +375,7 @@ def install_repository(key_path, config=CONFIG):
         print(f"Signing key: {FINGERPRINT}")
         print("This adds a project-maintained update source, not an official Arch or CachyOS repository.")
         print("Pacman will show the full system update and ask before installing it.")
+        print("If Pacman asks to skip a package with dependency problems, choose No and cancel the update.")
         if not confirm("Trust this SmartTar update source and continue?"):
             raise SetupError("Setup cancelled. No system settings or user preferences were changed.")
         replacement = config_with_block(original)
@@ -367,7 +387,11 @@ def install_repository(key_path, config=CONFIG):
             if changed:
                 atomic_config_write(config, original, replacement, details)
             check_effective_config(config, True)
-            run_tool("pacman", "--config", config, "-Syu", "--needed", "smarttar/smarttar", capture=False, timeout=None)
+            try:
+                run_tool("pacman", "--config", config, "-Syu", "--needed", "smarttar/smarttar", capture=False, timeout=None)
+            except SetupError:
+                print_upgrade_recovery()
+                raise
             run_tool("pacman", "--config", config, "-Q", "smarttar")
         except (SetupError, OSError, KeyboardInterrupt):
             if changed:

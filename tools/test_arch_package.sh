@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# SmartTar v0.4.0 isolated Arch package and signed-upgrade checks
+# SmartTar v0.4.1 isolated Arch package and signed-upgrade checks
 set -euo pipefail
 
-test_version=0.4.0
+test_version=0.4.1
 if [[ $# -ne 1 || "${1:-}" == -* ]]
 then
     printf 'Usage: bash tools/test_arch_package.sh PACKAGE\n' >&2

@@ -1,4 +1,4 @@
-SmartTar v0.4.0
+SmartTar v0.4.1
 
 Use SmartTar to install supported Linux app downloads and add menu shortcuts.
 
@@ -13,6 +13,8 @@ download directly.
 When the signed SmartTar repository is configured, normal system updates also
 update SmartTar. A package file installed on its own does not add that source.
 The programs installed through SmartTar have their own separate update needs.
+If system updates fail, resolve the package manager's reported problem before
+retrying. Never disable signature verification or force a partial upgrade.
 
 Before removing the SmartTar package, run smarttar --restore-association as
 your normal desktop user. Then remove the package with your software manager.

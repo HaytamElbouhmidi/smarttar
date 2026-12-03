@@ -1,4 +1,4 @@
-"""SmartTar v0.4.0 package migration and installation-mode checks."""
+"""SmartTar v0.4.1 package migration and installation-mode checks."""
 
 from contextlib import redirect_stderr, redirect_stdout
 import io
@@ -33,7 +33,7 @@ class SystemInstallTests(unittest.TestCase):
         self.system_desktop = self.root / "system/share/applications" / smarttar.DESKTOP_ID
         for path in (self.data, self.config, self.system_script.parent, self.system_command.parent):
             path.mkdir(parents=True, exist_ok=True)
-        self.system_script.write_text("# SmartTar v0.4.0 package fixture\n")
+        self.system_script.write_text("# SmartTar v0.4.1 package fixture\n")
         self.system_command.write_text("#!/bin/sh\nexit 0\n")
         self.system_command.chmod(0o755)
         smarttar.write_desktop_file(self.system_desktop, "SmartTar", f"{self.system_command} %f", hidden=True)
@@ -450,7 +450,7 @@ class PackageShellFlowTests(unittest.TestCase):
         self.system_command = self.root / "system/bin/smarttar"
         for path in (self.project / "tools", self.project / "packaging/keys", self.bin, self.data, self.system_script.parent, self.system_command.parent):
             path.mkdir(parents=True, exist_ok=True)
-        (self.project / "tools/configure_repository.py").write_text("# SmartTar v0.4.0 helper fixture, not executed\n")
+        (self.project / "tools/configure_repository.py").write_text("# SmartTar v0.4.1 helper fixture, not executed\n")
         (self.project / "packaging/keys/smarttar.asc").write_text("Public-key fixture, not imported.\n")
         for filename in ("install.sh", "uninstall.sh"):
             source = (PROJECT / filename).read_text()
@@ -466,7 +466,7 @@ class PackageShellFlowTests(unittest.TestCase):
             "PATH": str(self.bin) + os.pathsep + self.environment.get("PATH", ""),
         })
         self.stub(self.bin / "sudo", f"printf 'helper\\n' >> '{self.log}'\nprintf '%s\\n' \"$@\" >> '{self.log}'\nexit 0\n")
-        self.system_script.write_text("# SmartTar v0.4.0 package fixture\n")
+        self.system_script.write_text("# SmartTar v0.4.1 package fixture\n")
         self.stub(self.system_command, f"printf 'command %s\\n' \"$@\" >> '{self.log}'\nexit 0\n")
         self.sentinel = self.data / "keep-existing-app"
         self.sentinel.write_bytes(b"Keep existing applications and user settings.\n")
@@ -494,6 +494,7 @@ class PackageShellFlowTests(unittest.TestCase):
         before = self.sentinel.read_bytes()
         result = self.run_script("install.sh")
         self.assertEqual(result.returncode, 27)
+        self.assertNotIn("SmartTar is ready", result.stdout)
         self.assertEqual(self.log.read_text(), "failed-helper\n")
         self.assertEqual(self.sentinel.read_bytes(), before)
         self.assertFalse((self.data / "smarttar").exists())

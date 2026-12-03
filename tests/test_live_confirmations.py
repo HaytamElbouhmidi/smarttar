@@ -1,4 +1,4 @@
-"""SmartTar v0.4.0 isolated confirmation driver regressions."""
+"""SmartTar v0.4.1 isolated confirmation driver regressions."""
 
 import importlib.util
 import io

@@ -1,4 +1,4 @@
-"""SmartTar v0.4.0 checked-source package preparation tests."""
+"""SmartTar v0.4.1 checked-source package preparation tests."""
 
 import ast
 import hashlib
@@ -14,7 +14,7 @@ import unittest
 
 
 PROJECT = Path(__file__).resolve().parents[1]
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 EXPECTED_FILES = {"LICENSE", "README.install", "smarttar", "smarttar-handler.desktop", "smarttar.py"}
 
 
@@ -91,7 +91,7 @@ class PackagePreparationTests(unittest.TestCase):
     def test_version_mismatch_stops_package_preparation(self):
         source = self.copy_inputs()
         program = source / "smarttar.py"
-        program.write_text(program.read_text().replace('VERSION = "0.4.0"', 'VERSION = "0.3.0"', 1))
+        program.write_text(program.read_text().replace('VERSION = "0.4.1"', 'VERSION = "0.3.0"', 1))
         result = self.prepare(self.root / "output", project=source)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("version does not match", result.stderr)

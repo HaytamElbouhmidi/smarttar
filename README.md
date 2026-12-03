@@ -2,7 +2,7 @@
 
 **Install downloaded Linux apps with a few clicks.**
 
-Version 0.4.0 · Testing · CachyOS and Arch Linux · KDE Plasma and DEsk
+Version 0.4.1 source · Testing · CachyOS and Arch Linux · KDE Plasma and DEsk
 
 I built SmartTar for people who want to install a downloaded program without working out terminal commands. After the one-time setup, open a `.tar.gz`, `.tgz`, or `.AppImage` download with SmartTar, choose the install option, and confirm. The installed app appears in your application menu.
 
@@ -93,7 +93,7 @@ These are real SmartTar dialogs captured in an automated Ubuntu test session, no
 
 ## Installation
 
-**Package updates are available.** On November 25, 2026, the signed update source, fresh installation, and migration from an earlier setup passed an isolated Arch test. See the [successful verification run](https://github.com/HaytamElbouhmidi/smarttar/actions/runs/45696716737). Testing on a real CachyOS laptop is still needed.
+**Signed package updates are available for the published release.** Version 0.4.1 adds clearer setup recovery instructions and is pending signed package publication and verification. On November 25, 2026, the signed update source, fresh installation, and migration from an earlier setup passed an isolated Arch test. See the [successful verification run](https://github.com/HaytamElbouhmidi/smarttar/actions/runs/45696716737). Testing on a real CachyOS laptop is still needed.
 
 ### One-time setup
 
@@ -118,6 +118,22 @@ Only SmartTar's setup and package updates need administrator permission. Install
 
 If setup reports a warning or opening an archive still starts Ark, see [troubleshooting](docs/TECHNICAL.md#diagnostics-and-command-line-extraction).
 
+### If the system update stops during setup
+
+SmartTar uses your normal system updater to install safely. If another system package has a dependency problem, SmartTar setup may stop even though its signed update source is working.
+
+- If Pacman offers to skip a package with dependency problems, choose No and cancel the update.
+- For missing packages or dependency conflicts on CachyOS, try the following in a terminal if the CachyOS mirror tool is installed:
+
+  ```bash
+  sudo cachyos-rate-mirrors
+  sudo pacman -Syyu
+  ```
+
+- On Arch or for other ordinary update failures, consult your distribution's update guidance and retry a normal full system update with `sudo pacman -Syu`. If a signature fails or the problem persists, stop and seek distribution support.
+
+After the full system update succeeds, reopen the extracted SmartTar folder and run `bash install.sh` again. A failed setup removes the newly added repository settings when safe to do so, preserves an existing managed repository, and does not migrate your desktop preferences. The imported public key may remain. Do not disable signatures, force a partial update, or remove dependencies to make SmartTar install.
+
 ### Already using SmartTar?
 
 Run the new `bash install.sh` once from the latest extracted folder. This moves SmartTar itself from the earlier manually copied installation to the package-managed installation. Your installed apps, original downloads, and application shortcuts are kept.
@@ -130,7 +146,7 @@ To check which version is installed, run:
 smarttar --version
 ```
 
-The package for this release reports `0.4.0`. If setup says the package installed but desktop migration did not finish, run `smarttar --migrate` as your normal user. If it reports a customized handler, stop and review it rather than deleting your settings.
+The installed version is the latest signed package published to the update source, which may differ from the source checkout while a release is being verified. If setup says the package installed but desktop migration did not finish, run `smarttar --migrate` as your normal user. If it reports a customized handler, stop and review it rather than deleting your settings.
 
 ### How do updates work?
 
@@ -198,7 +214,7 @@ See the [measurements and technical details](docs/TECHNICAL.md#performance-measu
 
 This is a testing release, so you may still run into problems. Automated checks do not replace testing on real CachyOS, KDE Plasma, and DEsk setups. SmartTar can install programs it recognizes as ready to use, not every possible archive or AppImage. A successful installation does not guarantee that the app has all the system libraries it needs to run.
 
-The signed package setup and migration passed automated checks using the actual public update source. Because v0.4.0 is the first package release, updating from one published SmartTar version to another has not yet been tested. The screenshots show the actual v0.3.0 app-installation dialogs, which are separate from package setup.
+The signed package setup and migration passed automated checks using the actual public update source. Version 0.4.0 was the first package release. Version 0.4.1 includes a production-to-production upgrade check that must pass during publication before that upgrade is described as verified. The screenshots show the actual v0.3.0 app-installation dialogs, which are separate from package setup.
 
 The detailed compatibility list, size limits, diagnostics, benchmark results, and removal instructions are in [the technical guide](docs/TECHNICAL.md). Package publishing and signing are covered in the [maintainer guide](docs/MAINTAINERS.md).
 

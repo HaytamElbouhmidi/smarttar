@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# SmartTar v0.4.0 checked-source Arch package build
+# SmartTar v0.4.1 checked-source Arch package build
 set -euo pipefail
 
-build_helper_version=0.4.0
+build_helper_version=0.4.1
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 project_dir="$(cd -- "$script_dir/.." && pwd)"
 prepare_only=false

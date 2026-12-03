@@ -1,4 +1,4 @@
-"""SmartTar v0.4.0 manual installation script integration checks."""
+"""SmartTar v0.4.1 manual installation script integration checks."""
 
 import os
 import shutil

@@ -1,7 +1,7 @@
-# SmartTar v0.4.0 package recipe
+# SmartTar v0.4.1 package recipe
 # tools/build_package.sh supplies the checksum for the checked-out source bundle.
 pkgname=smarttar
-pkgver=0.4.0
+pkgver=0.4.1
 pkgrel=1
 pkgdesc='Install downloaded Linux apps and add them to the application menu'
 arch=('any')

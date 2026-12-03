@@ -1,4 +1,4 @@
-"""SmartTar v0.4.0 signed repository bootstrap checks without root changes."""
+"""SmartTar v0.4.1 signed repository bootstrap checks without root changes."""
 
 from contextlib import redirect_stderr, redirect_stdout
 import gzip
@@ -39,15 +39,15 @@ def signature_status(signer=repository.FINGERPRINT, primary=repository.FINGERPRI
 
 def descriptor(**changes):
     fields = {
-        "NAME": "smarttar", "VERSION": "0.4.0-1", "ARCH": "any",
-        "FILENAME": "smarttar-0.4.0-1-any.pkg.tar.zst", "SHA256SUM": "a" * 64, "PGPSIG": "AQID",
+        "NAME": "smarttar", "VERSION": "0.4.1-1", "ARCH": "any",
+        "FILENAME": "smarttar-0.4.1-1-any.pkg.tar.zst", "SHA256SUM": "a" * 64, "PGPSIG": "AQID",
     }
     fields.update(changes)
     return "\n\n".join(f"%{key}%\n{value}" for key, value in fields.items()) + "\n"
 
 
 def database(entries=None):
-    entries = entries if entries is not None else [("smarttar-0.4.0-1/desc", descriptor().encode())]
+    entries = entries if entries is not None else [("smarttar-0.4.1-1/desc", descriptor().encode())]
     output = io.BytesIO()
     with tarfile.open(fileobj=output, mode="w:gz") as archive:
         for name, payload in entries:
@@ -171,12 +171,16 @@ class KeyAndSignatureTests(unittest.TestCase):
 
 class MetadataTests(unittest.TestCase):
     def test_expected_single_package_record_is_accepted(self):
-        self.assertEqual(repository.inspect_database(database()), "0.4.0-1")
+        self.assertEqual(repository.inspect_database(database()), "0.4.1-1")
+
+    def test_previous_signed_package_metadata_remains_accepted(self):
+        older = descriptor(VERSION="0.4.0-1", FILENAME="smarttar-0.4.0-1-any.pkg.tar.zst")
+        self.assertEqual(repository.inspect_database(database([("smarttar-0.4.0-1/desc", older.encode())])), "0.4.0-1")
 
     def test_wrong_package_identity_architecture_filename_checksum_or_signature_is_rejected(self):
         changes = (
             {"NAME": "other"}, {"ARCH": "x86_64"}, {"FILENAME": "../smarttar.pkg.tar.zst"},
-            {"SHA256SUM": "not-a-checksum"}, {"PGPSIG": ""}, {"VERSION": "0.4.0-0"}, {"VERSION": "0.4.0"},
+            {"SHA256SUM": "not-a-checksum"}, {"PGPSIG": ""}, {"VERSION": "0.4.1-0"}, {"VERSION": "0.4.1"},
         )
         for fields in changes:
             with self.subTest(fields=fields):
@@ -241,7 +245,7 @@ class MetadataTests(unittest.TestCase):
             workspace = Path(directory)
             with patch.object(repository, "download", side_effect=[database(), b"signature"]):
                 with patch.object(repository, "run_tool", return_value=signature_status()) as run:
-                    self.assertEqual(repository.verify_repository(workspace, workspace / "public.gpg"), "0.4.0-1")
+                    self.assertEqual(repository.verify_repository(workspace, workspace / "public.gpg"), "0.4.1-1")
             self.assertEqual(run.call_args.args[0], "gpgv")
             self.assertIn("--status-fd", run.call_args.args)
 
@@ -534,10 +538,10 @@ class RepositoryTransactionTests(unittest.TestCase):
         self.start_patch(patch.object(repository, "read_regular", side_effect=owned_read))
         self.backup = self.start_patch(patch.object(repository, "backup_config", side_effect=private_backup))
         self.prepare = self.start_patch(patch.object(repository, "prepare_public_key", return_value=(self.key, self.root / "public.gpg")))
-        self.verify = self.start_patch(patch.object(repository, "verify_repository", return_value="0.4.0-1"))
+        self.verify = self.start_patch(patch.object(repository, "verify_repository", return_value="0.4.1-1"))
         self.effective = self.start_patch(patch.object(repository, "check_effective_config"))
         self.confirm = self.start_patch(patch.object(repository, "confirm", return_value=True))
-        self.run = self.start_patch(patch.object(repository, "run_tool", return_value="smarttar 0.4.0-1\n"))
+        self.run = self.start_patch(patch.object(repository, "run_tool", return_value="smarttar 0.4.1-1\n"))
 
     def start_patch(self, patcher):
         result = patcher.start()
@@ -588,6 +592,7 @@ class RepositoryTransactionTests(unittest.TestCase):
             self.install()
         self.assertEqual(self.config.read_bytes(), self.original)
         self.assertIn("Any public signing key imported by this setup remains", self.stderr.getvalue())
+        self.assertNotIn("system update did not complete", self.stderr.getvalue())
 
     def test_new_effective_config_conflict_rolls_back_the_managed_block(self):
         self.effective.side_effect = [None, repository.SetupError("Synthetic included-file conflict")]
@@ -617,6 +622,35 @@ class RepositoryTransactionTests(unittest.TestCase):
         self.assertIn("settings were rolled back", self.stderr.getvalue())
         self.assertIn("public signing key imported by this setup remains", self.stderr.getvalue())
 
+    def test_system_upgrade_failure_prints_safe_recovery_and_stops(self):
+        self.run.side_effect = self.fail_pacman
+        with self.assertRaisesRegex(repository.SetupError, "Synthetic Pacman failure"):
+            self.install()
+        output = self.stderr.getvalue()
+        for message in (
+            "system update did not complete", "Read Pacman's message above",
+            "sudo cachyos-rate-mirrors", "sudo pacman -Syyu",
+            "sudo pacman -Syu", "invalid signature", "Do not disable signature checks",
+            "bash install.sh", "settings were rolled back",
+        ):
+            self.assertIn(message, output)
+        pacman_calls = [item for item in self.run.call_args_list if item.args[0] == "pacman"]
+        self.assertEqual(pacman_calls, [
+            call("pacman", "--config", self.config, "-Syu", "--needed", "smarttar/smarttar", capture=False, timeout=None)
+        ])
+        self.assertEqual(self.config.read_bytes(), self.original)
+
+    def test_package_query_failure_is_not_misreported_as_upgrade_failure(self):
+        def fail_query(*args, **kwargs):
+            if args[0] == "pacman" and "-Q" in args:
+                raise repository.SetupError("Synthetic package query failure")
+            return ""
+        self.run.side_effect = fail_query
+        with self.assertRaisesRegex(repository.SetupError, "Synthetic package query failure"):
+            self.install()
+        self.assertNotIn("system update did not complete", self.stderr.getvalue())
+        self.assertEqual(self.config.read_bytes(), self.original)
+
     def test_keyboard_cancellation_during_pacman_restores_the_original_config(self):
         def cancel(*args, **kwargs):
             if args[0] == "pacman":
@@ -635,6 +669,8 @@ class RepositoryTransactionTests(unittest.TestCase):
             self.install()
         self.assertEqual(self.config.read_bytes(), managed)
         self.backup.assert_not_called()
+        self.assertIn("system update did not complete", self.stderr.getvalue())
+        self.assertNotIn("settings were rolled back", self.stderr.getvalue())
 
     def test_later_configuration_edits_are_not_overwritten_on_failure(self):
         later = repository.config_with_block(self.original) + b"\n# Changed independently\n"

@@ -1,3 +1,3 @@
 #!/usr/bin/env sh
-# SmartTar v0.4.0 package launcher
+# SmartTar v0.4.1 package launcher
 exec /usr/bin/python3 /usr/lib/smarttar/smarttar.py "$@"

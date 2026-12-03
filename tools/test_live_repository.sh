@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SmartTar v0.4.0 disposable-container verification of the published update channel
+# SmartTar v0.4.1 disposable-container verification of the published update channel
 set -euo pipefail
 
 if [[ $(id -u) -ne 0 || "${SMARTTAR_DISPOSABLE_CONTAINER:-}" != 1 ]]
@@ -12,9 +12,9 @@ then
     printf 'A disposable container marker was not found.\n' >&2
     exit 2
 fi
-if [[ $# -ne 0 || "${SMARTTAR_EXPECTED_VERSION:-}" != 0.4.0 ]]
+if [[ $# -ne 0 || "${SMARTTAR_EXPECTED_VERSION:-}" != 0.4.1 ]]
 then
-    printf 'This test requires the validated v0.4.0 release and no arguments.\n' >&2
+    printf 'This test requires the validated v0.4.1 release and no arguments.\n' >&2
     exit 2
 fi
 if pacman -Q smarttar >/dev/null 2>&1
@@ -91,9 +91,32 @@ do
         /usr/bin/smarttar --migrate
 done
 
-# The first production release has no older production package to upgrade.
+# Use the retained signed v0.4.0 production package in this disposable test only.
+# Pin the original distribution commit and published checksum.
+previous_dir="$(mktemp -d /tmp/smarttar-previous.XXXXXXXX)"
+trap 'rm -rf -- "$previous_dir"' EXIT
+previous_name="smarttar-0.4.0-1-any.pkg.tar.zst"
+previous_server="https://raw.githubusercontent.com/HaytamElbouhmidi/smarttar/9f33ae425b1ab6959601002e5a462221c77e14b9/any"
+for previous_file in "$previous_name" "$previous_name.sig"
+do
+    curl --fail --silent --show-error --retry 3 --proto '=https' \
+        --output "$previous_dir/$previous_file" "$previous_server/$previous_file"
+done
+printf '%s  %s\n' 'c3bbbb58dafe85532bcf3353a82022fb1d4e05bf31aabeb99c1100a8a86f9f4d' \
+    "$previous_dir/$previous_name" | sha256sum --check
+cat > "$previous_dir/pacman.conf" <<'CONFIG'
+[options]
+Architecture = auto
+SigLevel = Required TrustedOnly
+LocalFileSigLevel = Required TrustedOnly
+CONFIG
+pacman --config "$previous_dir/pacman.conf" -U --noconfirm "$previous_dir/$previous_name"
+test "$(pacman -Q smarttar)" = "smarttar 0.4.0-1"
+test "$(/usr/bin/smarttar --version)" = "0.4.0"
+# An ordinary full system update must upgrade the real production package.
 pacman -Syu --noconfirm
 test "$(pacman -Q smarttar)" = "smarttar ${SMARTTAR_EXPECTED_VERSION}-1"
+test "$(/usr/bin/smarttar --version)" = "$SMARTTAR_EXPECTED_VERSION"
 python3 - "$fixture_dir" "$result_file" "$SMARTTAR_EXPECTED_VERSION" <<'PY'
 import hashlib
 import json
@@ -128,8 +151,10 @@ record = {
     "existing_apps_shortcuts_preferences_and_rollback_record_preserved": True,
     "legacy_program_backed_up": True,
     "ordinary_system_update_command_passed": "pacman -Syu",
-    "production_version_upgrade": False,
-    "production_upgrade_note": "The first published package is already current after the clean install.",
+    "production_version_upgrade": True,
+    "production_upgrade_from": "0.4.0-1",
+    "production_upgrade_to": version + "-1",
+    "production_upgrade_note": "Retained original production package verified and installed in the disposable container with required trusted signatures, then upgraded by ordinary pacman -Syu.",
     "native_cachyos_kde_desk_gui_test": False,
 }
 result.parent.mkdir(parents=True, exist_ok=True)

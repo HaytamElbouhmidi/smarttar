@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SmartTar v0.4.0 per-user association removal
+# SmartTar v0.4.1 per-user association removal
 set -euo pipefail
 
 if [[ "$EUID" -eq 0 || -n "${SUDO_USER:-}" || -n "${SUDO_UID:-}" ]]

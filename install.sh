@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SmartTar v0.4.0 package setup and optional manual installation
+# SmartTar v0.4.1 package setup and optional manual installation
 set -euo pipefail
 
 if [[ "$EUID" -eq 0 || -n "${SUDO_USER:-}" || -n "${SUDO_UID:-}" ]]
@@ -66,7 +66,7 @@ mkdir -p "$data_dir"
 install -m 755 "$script_dir/smarttar.py" "$data_dir/smarttar.py"
 python3 "$data_dir/smarttar.py" --setup
 
-printf '\nSmartTar v0.4.0 installed manually for the current user.\n'
+printf '\nSmartTar v0.4.1 installed manually for the current user.\n'
 printf 'This manual installation does not receive package-manager updates.\n'
 printf 'Open .tar.gz, .tgz, or .AppImage downloads with SmartTar in Dolphin.\n'
 printf 'For AppImages, use right-click > Open With > SmartTar if double-click runs the app directly.\n'

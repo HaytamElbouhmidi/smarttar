@@ -1,4 +1,4 @@
-"""SmartTar v0.4.0 trusted-release publication checks without production secrets."""
+"""SmartTar v0.4.1 trusted-release publication checks without production secrets."""
 
 from contextlib import contextmanager
 import gzip
@@ -20,10 +20,10 @@ PROJECT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("smarttar_package_publication", PROJECT / "tools/publish_package_repository.py")
 publication = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(publication)
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 COMMIT = "1" * 40
 MAIN = "2" * 40
-PACKAGE = "smarttar-0.4.0-1-any.pkg.tar.zst"
+PACKAGE = "smarttar-0.4.1-1-any.pkg.tar.zst"
 
 
 class PublicationTests(unittest.TestCase):
@@ -64,7 +64,7 @@ class PublicationTests(unittest.TestCase):
 
     def database(self, destination, fields=None, extra=None):
         values = {
-            "NAME": "smarttar", "VERSION": "0.4.0-1", "ARCH": "any",
+            "NAME": "smarttar", "VERSION": "0.4.1-1", "ARCH": "any",
             "FILENAME": PACKAGE, "SHA256SUM": "b" * 64,
         }
         if fields:
@@ -72,7 +72,7 @@ class PublicationTests(unittest.TestCase):
         text = "".join(f"%{key}%\n{value}\n\n" for key, value in values.items())
         payload = text.encode()
         with tarfile.open(destination, "w:gz") as archive:
-            member = tarfile.TarInfo("smarttar-0.4.0-1/desc")
+            member = tarfile.TarInfo("smarttar-0.4.1-1/desc")
             member.size = len(payload)
             archive.addfile(member, io.BytesIO(payload))
             if extra:
@@ -82,15 +82,15 @@ class PublicationTests(unittest.TestCase):
         return destination
 
     def test_release_tags_accept_only_exact_stable_versions(self):
-        for accepted in ("v0.4.0", "v1.0.0", "v12.34.56"):
+        for accepted in ("v0.4.1", "v1.0.0", "v12.34.56"):
             self.assertEqual(publication.release_tag(accepted), accepted[1:])
-        for rejected in ("main", "v01.4.0", "v0.4.0-dev", "v0.4.0+build", "refs/tags/v0.4.0", "v0.4.0\n", "--help", None):
+        for rejected in ("main", "v01.4.0", "v0.4.1-dev", "v0.4.1+build", "refs/tags/v0.4.1", "v0.4.1\n", "--help", None):
             with self.subTest(tag=rejected), self.assertRaises(publication.PublicationError):
                 publication.release_tag(rejected)
 
     def test_version_is_inspected_without_executing_release_code(self):
-        self.assertEqual(publication.read_version('raise RuntimeError("Do not execute")\nVERSION = "0.4.0"\n'), VERSION)
-        for source in ('VERSION = str("0.4.0")', 'VERSION = "0.4.0"\nVERSION = "0.5.0"', "VERSION = 4"):
+        self.assertEqual(publication.read_version('raise RuntimeError("Do not execute")\nVERSION = "0.4.1"\n'), VERSION)
+        for source in ('VERSION = str("0.4.1")', 'VERSION = "0.4.1"\nVERSION = "0.5.0"', "VERSION = 4"):
             with self.subTest(source=source), self.assertRaises(publication.PublicationError):
                 publication.read_version(source)
 
@@ -104,18 +104,18 @@ class PublicationTests(unittest.TestCase):
                 return b"https://github.com/HaytamElbouhmidi/smarttar.git\n"
             if operation in (["rev-parse", "HEAD"], ["rev-parse", "refs/remotes/origin/main"]):
                 return (MAIN + "\n").encode()
-            if operation == ["rev-parse", "--verify", "refs/tags/v0.4.0^{commit}"]:
+            if operation == ["rev-parse", "--verify", "refs/tags/v0.4.1^{commit}"]:
                 return (COMMIT + "\n").encode()
             if operation == ["merge-base", "--is-ancestor", COMMIT, MAIN]:
                 return b""
             if operation == ["show", COMMIT + ":smarttar.py"]:
-                return b'VERSION = "0.4.0"\n'
+                return b'VERSION = "0.4.1"\n'
             if operation == ["show", COMMIT + ":packaging/arch/PKGBUILD.in"]:
-                return b"pkgver=0.4.0\npkgrel=1\n"
+                return b"pkgver=0.4.1\npkgrel=1\n"
             self.fail(f"Unexpected release-validation operation: {operation}")
 
         with mock.patch.object(publication, "command", side_effect=git_result), mock.patch.dict(os.environ, {}, clear=True):
-            publication.validate_release(self.root, "v0.4.0", self.root / "verified.json")
+            publication.validate_release(self.root, "v0.4.1", self.root / "verified.json")
         self.assertEqual(json.loads((self.root / "verified.json").read_text()), self.release())
         ancestry = next(index for index, call in enumerate(calls) if "--is-ancestor" in call)
         source = next(index for index, call in enumerate(calls) if "show" in call)
@@ -159,7 +159,7 @@ class PublicationTests(unittest.TestCase):
 
     def test_upgrade_and_disposable_key_evidence_are_required(self):
         package, path, unused, report = self.evidence()
-        for mutation in ({"upgrade": []}, {"upgrade": {"to": "0.4.0-1"}}, {"production_signing_key_used": True}):
+        for mutation in ({"upgrade": []}, {"upgrade": {"to": "0.4.1-1"}}, {"production_signing_key_used": True}):
             path.write_text(json.dumps(dict(report, **mutation)))
             with self.subTest(mutation=mutation), self.assertRaises(publication.PublicationError):
                 publication.validate_package_evidence(package, path, self.release())

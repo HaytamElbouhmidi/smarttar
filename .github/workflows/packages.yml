@@ -1,4 +1,4 @@
-# SmartTar v0.4.0 package and signed-upgrade validation
+# SmartTar v0.4.1 package and signed-upgrade validation
 name: SmartTar Arch package
 
 on:
@@ -40,7 +40,7 @@ jobs:
         env:
           SMARTTAR_DISPOSABLE_CONTAINER: '1'
           SMARTTAR_BUILD_USER: smarttar-build
-        run: bash tools/test_arch_package.sh /tmp/smarttar-build-output/smarttar-0.4.0-1-any.pkg.tar.zst
+        run: bash tools/test_arch_package.sh /tmp/smarttar-build-output/smarttar-0.4.1-1-any.pkg.tar.zst
       - name: Save package test outputs
         uses: actions/upload-artifact@v7
         with:

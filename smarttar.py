@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SmartTar v0.4.0, a local archive and AppImage installer for KDE."""
+"""SmartTar v0.4.1, a local archive and AppImage installer for KDE."""
 
 # Copyright (c) 2026 Haytam Elbouhmidi
 # SPDX-License-Identifier: MIT
@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 DESKTOP_ID = "smarttar-handler.desktop"
 SYSTEM_SCRIPT = Path("/usr/lib/smarttar/smarttar.py")
 SYSTEM_COMMAND = Path("/usr/bin/smarttar")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SmartTar v0.4.0 prompt-by-prompt confirmations for disposable CI only."""
+"""SmartTar v0.4.1 prompt-by-prompt confirmations for disposable CI only."""
 
 import errno
 import os
@@ -12,7 +12,7 @@ import sys
 import time
 
 
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 PROMPTS = (
     b"Trust this SmartTar update source and continue? [y/N]",
     b"Proceed with installation? [Y/n]",

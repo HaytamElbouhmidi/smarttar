@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.1
+
+Status: Testing. Source update prepared for signed publication. Native CachyOS verification and the production upgrade check are pending.
+
+- Explain unsuccessful system updates in plain language and give recovery instructions for CachyOS mirror and dependency problems.
+- Keep the original Pacman output and exit failure. Do not silently skip packages, bypass signatures, force partial updates, or migrate desktop settings after failed setup.
+- Retain the existing repository rollback behavior and previously configured update sources.
+- Add regressions for failed upgrades, older signed metadata, and errors outside the upgrade step.
+- Add a disposable-container check that upgrades the retained signed production 0.4.0 package to 0.4.1 through a normal full system update.
+
 ## 0.4.0
 
 Status: Testing. The signed update channel, clean installation, and normal-user migration passed [production verification on November 25, 2026](https://github.com/HaytamElbouhmidi/smarttar/actions/runs/45696716737). Native CachyOS, KDE Plasma, and DEsk testing is still needed.

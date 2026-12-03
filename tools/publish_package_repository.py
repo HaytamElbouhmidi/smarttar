@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SmartTar v0.4.0 signed package publication and public-download verification."""
+"""SmartTar v0.4.1 signed package publication and public-download verification."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ import urllib.error
 import urllib.request
 
 
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 REPOSITORY = "HaytamElbouhmidi/smarttar"
 SERVER = "https://raw.githubusercontent.com/HaytamElbouhmidi/smarttar/packages/any"
 SIGNING_FINGERPRINT = "89EFC028E6A2EF984615453D47B7FD7E5F99031F"
@@ -88,7 +88,7 @@ def write_json(path, value):
 
 def release_tag(tag):
     if not isinstance(tag, str) or not re.fullmatch("v" + SEMVER, tag):
-        raise PublicationError("Choose an exact stable release tag such as v0.4.0.")
+        raise PublicationError("Choose an exact stable release tag such as v0.4.1.")
     return tag[1:]
 
 

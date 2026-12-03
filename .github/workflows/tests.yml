@@ -1,4 +1,4 @@
-# SmartTar v0.4.0 validation workflow
+# SmartTar v0.4.1 validation workflow
 name: SmartTar tests
 
 on:

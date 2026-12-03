@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SmartTar v0.4.0 real KDialog screenshot capture by Haytam Elbouhmidi.
+"""SmartTar v0.4.1 real KDialog screenshot capture by Haytam Elbouhmidi.
 
 I capture actual SmartTar windows in a private Xvfb/Openbox test session.
 The archive and AppImage header fixtures are synthetic and never executed.
@@ -29,7 +29,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 REPOSITORY = Path(__file__).resolve().parents[1]
 SCREENSHOTS = (
     ("--menu", "01-main-menu.png", "install\n", "Choose what to do with a downloaded archive."),
@@ -196,7 +196,7 @@ def make_example(archive: Path) -> None:
         raise CaptureError("The trusted /usr/bin/true fixture is not a Linux ELF executable.")
     files = (
         ("Example-App/example-app", payload, 0o755),
-        ("Example-App/README.txt", b"SmartTar v0.4.0 screenshot fixture. This example is not run.\n", 0o644),
+        ("Example-App/README.txt", b"SmartTar v0.4.1 screenshot fixture. This example is not run.\n", 0o644),
     )
     with tarfile.open(archive, "w:gz") as stream:
         for name, contents, mode in files:

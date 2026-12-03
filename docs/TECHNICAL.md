@@ -1,6 +1,6 @@
 # Technical details
 
-SmartTar v0.4.0 | Status: Testing | Signed update channel verified November 25, 2026
+SmartTar v0.4.1 source | Status: Testing | v0.4.0 signed update channel verified November 25, 2026
 
 I keep the implementation details, safeguards, diagnostics, and development checks here. For the normal download, installation, and double-click workflow, start with the [README](../README.md).
 
@@ -34,7 +34,7 @@ Both modes record prior file-association preferences, refresh the KDE cache when
 | Manual SmartTar code | `~/.local/share/smarttar/smarttar.py` |
 | Per-user download handler | `~/.local/share/applications/smarttar-handler.desktop` |
 | Association rollback record | `~/.config/smarttar/association.json` |
-| Earlier program saved during migration | `~/.local/share/smarttar/legacy-backups/v0.4.0-<unique-suffix>/smarttar.py` |
+| Earlier program saved during migration | `~/.local/share/smarttar/legacy-backups/v0.4.1-<unique-suffix>/smarttar.py` |
 | Installed applications | `~/.local/opt/smarttar/<download-name>/` |
 | Installed AppImage copy | `~/.local/opt/smarttar/<download-name>/payload/<original-filename>` |
 | Application launchers | `~/.local/share/applications/smarttar-<download-name>.desktop` |
@@ -113,7 +113,7 @@ Runtime archive validation is separate. A normal inspect-then-install or inspect
 
 SHA-256 is calculated from bytes already being read. It does not require a separate third pass. Gzip integrity checks happen during those reads. Reviewing the file list or installation guidance reuses the existing inspection instead of rescanning the archive.
 
-The reads use bounded buffers rather than loading the complete payload into memory. The file manifest remains in memory, so usage can grow with file count. Large archives take time to inspect and extract. Version 0.4.0 does not display a progress bar during those stages.
+The reads use bounded buffers rather than loading the complete payload into memory. The file manifest remains in memory, so usage can grow with file count. Large archives take time to inspect and extract. Version 0.4.1 does not display a progress bar during those stages.
 
 AppImages follow a separate path. Inspection reads at most 64 header bytes and checks the file's metadata. Installation streams one copy into a private staging directory, calculating SHA-256 from the bytes already being copied. It checks that the source has not changed before committing the installation. It does not scan the complete file before showing the menu, decompress the AppImage, or run the AppImage runtime to obtain its metadata or icon.
 
@@ -276,7 +276,7 @@ The [successful production workflow](https://github.com/HaytamElbouhmidi/smartta
 - Ran normal-user migration twice. Existing payloads, shortcuts, file-opening preferences, and the rollback record were preserved, with one recoverable backup of the earlier SmartTar script.
 - Completed a normal `pacman -Syu` with SmartTar already current. This is a no-op for SmartTar, not a production-to-production version-upgrade test.
 
-A separate isolated Pacman test upgraded a signed synthetic `0.3.0` package to `0.4.0` and rejected tampered packages, unsigned packages, and a tampered database. That test uses a disposable signing key. A later production release is needed to verify an upgrade between two production package versions. See the [release record](releases/v0.4.0-verification.json) for the exact evidence and scope.
+A separate isolated Pacman test upgraded a signed synthetic `0.3.0` package to `0.4.0` and rejected tampered packages, unsigned packages, and a tampered database. That test uses a disposable signing key. Version 0.4.1 adds a test of the retained production package followed by a normal Pacman update. Publication and the resulting verification are pending. See the [release record](releases/v0.4.0-verification.json) for the exact evidence and scope.
 
 Native CachyOS, KDE Plasma, and DEsk testing with real application archives and AppImages is still pending. I am keeping this release marked **Testing** until that behavior is verified on the laptop.
 

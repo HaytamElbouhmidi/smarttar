@@ -1,4 +1,4 @@
-# SmartTar v0.4.0 trusted-release package publication
+# SmartTar v0.4.1 trusted-release package publication
 name: Publish SmartTar packages
 
 on:
@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Existing stable release tag, for example v0.4.0'
+        description: 'Existing stable release tag, for example v0.4.1'
         type: string
         required: true
 

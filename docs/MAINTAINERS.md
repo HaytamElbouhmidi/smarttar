@@ -1,6 +1,6 @@
 # Package publishing and signing
 
-SmartTar v0.4.0 | Signed update channel verified November 25, 2026
+SmartTar v0.4.1 source | v0.4.0 signed update channel verified November 25, 2026
 
 This guide covers the SmartTar update channel. Normal installation and use are described in the [README](../README.md).
 
@@ -49,9 +49,9 @@ Key replacement is a separate trust change. Document the old and new full finger
 The workflow is **Publish SmartTar packages**, defined in [publish-packages.yml](../.github/workflows/publish-packages.yml).
 
 1. Finish reviewing the release, merge its changes into `main`, and check that application and package validation have passed for the intended source commit.
-2. Complete the [version checklist](#version-checklist) and confirm that the application version, package recipe, and changelog agree. For this release, the stable tag is `v0.4.0`.
+2. Complete the [version checklist](#version-checklist) and confirm that the application version, package recipe, and changelog agree. For this release, the stable tag is `v0.4.1`.
 3. Create and push that tag so it resolves to the reviewed commit on `main`. Record the full commit identifier. Do not move an existing published release tag to different code.
-4. Open the repository's **Actions** tab and select **Publish SmartTar packages**. Pushing the tag starts it automatically. To start or repeat the release manually, select **Run workflow**, choose branch **main**, and enter `v0.4.0` in **release_tag**. The tag must already exist.
+4. Open the repository's **Actions** tab and select **Publish SmartTar packages**. Pushing the tag starts it automatically. To start or repeat the release manually, select **Run workflow**, choose branch **main**, and enter `v0.4.1` in **release_tag**. The tag must already exist.
 5. Wait for the whole workflow to pass, including the checks of the published public repository. A completed build or signing step alone does not prove the update channel works.
 6. Download the **smarttar-release-verification** artifact from the successful run and keep its release evidence. Only then announce that the package update is available.
 
@@ -87,7 +87,7 @@ The package recipe is `packaging/arch/PKGBUILD.in`. `tools/build_package.sh` bun
 From a clean, reviewed checkout in an Arch-compatible build environment:
 
 ```bash
-bash tools/build_package.sh artifacts/package-v0.4.0
+bash tools/build_package.sh artifacts/package-v0.4.1
 ```
 
 Use a new output directory. The helper refuses to overwrite its package output. Its `--prepare-only` option prepares the checksummed source and recipe without invoking `makepkg`.
@@ -115,7 +115,7 @@ Keep the repository's testing status honest. Automated installation in an isolat
 
 The workflow checks actual public HTTPS downloads after publishing, including the package, repository database, manifest, and their signatures. `tools/test_live_repository.sh` then uses the real bootstrap helper in a disposable Arch container, installs from that public repository, and verifies normal-user migration and preservation of existing apps and preferences.
 
-For the first production release, the subsequent `pacman -Syu` check is deliberately a no-op for SmartTar because the clean installation is already current. It is not evidence of a production-version upgrade. The actual older-version transition is tested separately using a synthetic `0.3.0` package and the `0.4.0` package with a disposable signing key. A future production release is needed to verify a real production-to-production upgrade.
+For the first production release, the subsequent `pacman -Syu` check is deliberately a no-op for SmartTar because the clean installation is already current. It is not evidence of a production-version upgrade. The actual older-version transition is tested separately using a synthetic `0.3.0` package and the `0.4.0` package with a disposable signing key. The v0.4.1 live check now obtains the retained signed v0.4.0 package from the original distribution commit, checks its recorded SHA-256 and requires a trusted package signature in the disposable container, then upgrades it using normal Pacman system updates. This check is pending until the publication workflow completes.
 
 ### Verified v0.4.0 release
 
