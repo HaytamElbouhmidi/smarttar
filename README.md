@@ -99,6 +99,18 @@ These are real SmartTar dialogs captured in an automated Ubuntu test session, no
 
 **Run the setup command once.** After that, SmartTar's own updates can arrive with your normal system updates. Everyday use stays graphical.
 
+#### Install from Konsole (recommended)
+
+Open Konsole or another terminal, paste this single command, and press Enter:
+
+```bash
+bash -c 'set -e; d=$(mktemp -d); trap "rm -rf -- \"$d\"" EXIT; curl -fsSL https://github.com/HaytamElbouhmidi/smarttar/archive/refs/heads/main.tar.gz -o "$d/smarttar.tar.gz"; tar -xzf "$d/smarttar.tar.gz" -C "$d" --strip-components=1; bash "$d/install.sh"'
+```
+
+No ZIP download or manual extraction is needed. The command downloads the current setup files from the SmartTar GitHub repository, extracts them into a temporary folder, and runs the installer as your normal user. It requires Bash, curl, and tar. Only run the command if you trust this project and its setup code. The installer asks for administrator permission, checks the signed package source, and asks before the full system upgrade. Temporary setup files are removed when the command finishes, including on failure. Future SmartTar package updates arrive through Pacman.
+
+#### Install from a ZIP instead
+
 1. Use **Download SmartTar** above and extract the ZIP. Extract means unpacking its contents into a normal folder. Do not try to run the installer from inside the ZIP viewer.
 2. Open the extracted folder containing `install.sh` in Dolphin.
 3. Right-click inside the folder and choose **Open Terminal Here**. A terminal is a window where you enter commands.
@@ -132,11 +144,11 @@ SmartTar uses your normal system updater to install safely. If another system pa
 
 - On Arch or for other ordinary update failures, consult your distribution's update guidance and retry a normal full system update with `sudo pacman -Syu`. If a signature fails or the problem persists, stop and seek distribution support.
 
-After the full system update succeeds, reopen the extracted SmartTar folder and run `bash install.sh` again. A failed setup removes the newly added repository settings when safe to do so, preserves an existing managed repository, and does not migrate your desktop preferences. The imported public key may remain. Do not disable signatures, force a partial update, or remove dependencies to make SmartTar install.
+After the full system update succeeds, repeat the Konsole installation command above, or reopen the extracted SmartTar folder and run `bash install.sh` again. A failed setup removes the newly added repository settings when safe to do so, preserves an existing managed repository, and does not migrate your desktop preferences. The imported public key may remain. Do not disable signatures, force a partial update, or remove dependencies to make SmartTar install.
 
 ### Already using SmartTar?
 
-Run the new `bash install.sh` once from the latest extracted folder. This moves SmartTar itself from the earlier manually copied installation to the package-managed installation. Your installed apps, original downloads, and application shortcuts are kept.
+Run the Konsole installation command above once, or run the new `bash install.sh` from the latest extracted folder. This moves SmartTar itself from the earlier manually copied installation to the package-managed installation. Your installed apps, original downloads, and application shortcuts are kept.
 
 Close and reopen Dolphin afterward. Future SmartTar releases can then be installed with normal system updates instead of downloading another ZIP each time. The earlier SmartTar program is kept as a backup, and any file-opening preferences you changed are preserved.
 
