@@ -1,63 +1,77 @@
 {
-  "capture_helper_version": "0.3.0",
-  "smarttar_version": "0.3.0",
-  "captured_utc": "2026-11-25T19:31:36.767743+00:00",
-  "source_revision": "61824e112d26ca325d670fc40f284b1b3005c5e3",
+  "capture_helper_version": "1.0.0",
+  "smarttar_version": "1.0.0",
+  "captured_utc": "2026-12-23T19:46:53+00:00",
+  "source_revision": "e49ef601500fc742efe52de3cd4d11ef2489ba5c",
   "operating_system": "Ubuntu 24.04.5 LTS",
-  "display": "Dedicated Xvfb with Openbox and Qt Fusion style",
-  "provenance": "Actual SmartTar KDialog windows captured in an automated Linux Xvfb/Openbox session using a harmless example archive and a synthetic AppImage header fixture. Responses were supplied by the capture helper. Neither fixture was executed. The AppImage fixture is not a complete publisher AppImage or a runtime compatibility test. Appearance may differ on CachyOS, KDE Plasma, or DEsk.",
-  "fixture": "Synthetic Example-App.tar.gz containing a copy of /usr/bin/true, never executed",
-  "appimage_fixture": "Synthetic AppImage header fixture made from a copy of /usr/bin/true with an AI type 2 marker, never executed. Not a complete publisher AppImage or a runtime compatibility test.",
-  "responses": "Supplied by the helper after each actual window was captured",
-  "native_cachyos_kde_desk_validation": false,
+  "kdialog": "kdialog 23.08.5",
+  "window_manager": "kwin_x11",
+  "windows_answered": 19,
+  "provenance": "Real SmartTar and KDialog windows in a private virtual desktop. The downloads are harmless examples made for this check and none of them was started. Colors and window borders depend on the desktop theme.",
+  "tested_on_a_real_cachyos_computer": false,
   "screenshots": [
     {
-      "file": "01-main-menu.png",
-      "caption": "Choose what to do with a downloaded archive.",
-      "fixture": "Synthetic archive",
-      "width": 280,
-      "height": 338,
-      "sha256": "ba161c86e09448a3b6ecb718d18d6f3eab696a28871d8696372279c051990299"
+      "file": "01-install.png",
+      "width": 494,
+      "height": 224,
+      "sha256": "e3d8d98a078d6ff7095ea3458d8f9b9a3bf3e62e3f3db7b16dc8482477f55aac",
+      "caption": "SmartTar shows the name and version and asks before it installs anything."
     },
     {
-      "file": "02-install-confirmation.png",
-      "caption": "Review the application and destination before installing.",
-      "fixture": "Synthetic archive",
-      "width": 702,
-      "height": 159,
-      "sha256": "5d76ac994377aeed897f8d60a022fa0f75cefad84567e85acbcc516be1267116"
+      "file": "02-installed.png",
+      "width": 528,
+      "height": 205,
+      "sha256": "0fad5d0eb1f6685f2a6ba725eb68c7c162753ae4b92d76dc89692146a09a3ccc",
+      "caption": "The app is in the menu and can be opened right away."
     },
     {
-      "file": "03-install-complete.png",
-      "caption": "The example application has been copied into the private test directory.",
-      "fixture": "Synthetic archive",
-      "width": 457,
-      "height": 142,
-      "sha256": "cfaec62ba396d08453f249ae4fe565cc21bb2b306d26ae651f5de6d2198225fc"
+      "file": "03-more-options.png",
+      "width": 520,
+      "height": 290,
+      "sha256": "d24ae5ef4edf15c17512b98c5d5e9efbef7389976fe1c100d68b9f4f938a039d",
+      "caption": "More options for people who want to look inside first."
     },
     {
-      "file": "04-appimage-menu.png",
-      "caption": "Choose to install the synthetic AppImage header fixture.",
-      "fixture": "Synthetic AppImage header fixture",
-      "width": 280,
-      "height": 338,
-      "sha256": "27752e7be4af7910fa4e786c3a0d491037bf917e234b87e5f153608bf256c290"
+      "file": "04-update.png",
+      "width": 456,
+      "height": 186,
+      "sha256": "67f6d951a15f5077251ae3507c12b7187dccf0e01197b934ac63d77f2ff0c221",
+      "caption": "A newer download updates the installed app."
     },
     {
-      "file": "05-appimage-confirmation.png",
-      "caption": "Review the AppImage copy and application-menu shortcut before installing.",
-      "fixture": "Synthetic AppImage header fixture",
-      "width": 581,
-      "height": 244,
-      "sha256": "f7be659791ec9a41146fbb218d1266b7f1243b8cd6659c4911ee104ace275220"
+      "file": "05-windows-download.png",
+      "width": 525,
+      "height": 300,
+      "sha256": "6c8601a8015485befcde7d640f2a2de91fda349e591ee3e9935d9963904661b8",
+      "caption": "Downloads for other systems get a clear explanation."
     },
     {
-      "file": "06-appimage-complete.png",
-      "caption": "The synthetic AppImage header fixture has been copied without running it.",
-      "fixture": "Synthetic AppImage header fixture",
-      "width": 498,
-      "height": 159,
-      "sha256": "7bd43b982b4d6497b82d8d6f57850a73f10c670a71f7b1bdfdd7107acb300e42"
+      "file": "06-unpack.png",
+      "width": 521,
+      "height": 243,
+      "sha256": "3b9d68b8c933fc45e30a2d229e0b0159dec5b26bdd188b7741ac472f14b05e08",
+      "caption": "Downloads without an app are unpacked into a new folder."
+    },
+    {
+      "file": "07-home.png",
+      "width": 520,
+      "height": 290,
+      "sha256": "0f60816a85576e36f1b47c659b7b8690e7fca84748bec107fc0c87049e17f50f",
+      "caption": "The SmartTar window from the app menu."
+    },
+    {
+      "file": "08-my-apps.png",
+      "width": 520,
+      "height": 241,
+      "sha256": "f5270a14505e88b1c9e280bcd9901df7c96983da435eff348f96e462a701387f",
+      "caption": "Every app that was installed with SmartTar."
+    },
+    {
+      "file": "09-one-app.png",
+      "width": 520,
+      "height": 290,
+      "sha256": "34fa746059cfa8275f397b548950e9a9ba29c7dab6072bd0f8afda0244310107",
+      "caption": "Open an app, put it on the desktop or remove it."
     }
   ]
 }

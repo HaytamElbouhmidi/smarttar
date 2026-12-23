@@ -1,6 +1,6 @@
 # Package publishing and signing
 
-SmartTar v0.4.1 source | v0.4.0 signed update channel verified November 25, 2026
+SmartTar v1.0.0
 
 This guide covers the SmartTar update channel. Normal installation and use are described in the [README](../README.md).
 
@@ -49,9 +49,9 @@ Key replacement is a separate trust change. Document the old and new full finger
 The workflow is **Publish SmartTar packages**, defined in [publish-packages.yml](../.github/workflows/publish-packages.yml).
 
 1. Finish reviewing the release, merge its changes into `main`, and check that application and package validation have passed for the intended source commit.
-2. Complete the [version checklist](#version-checklist) and confirm that the application version, package recipe, and changelog agree. For this release, the stable tag is `v0.4.1`.
+2. Complete the [version checklist](#version-checklist) and confirm that the application version, package recipe, and changelog agree. For version 1.0.0, the stable tag is `v1.0.0`.
 3. Create and push that tag so it resolves to the reviewed commit on `main`. Record the full commit identifier. Do not move an existing published release tag to different code.
-4. Open the repository's **Actions** tab and select **Publish SmartTar packages**. Pushing the tag starts it automatically. To start or repeat the release manually, select **Run workflow**, choose branch **main**, and enter `v0.4.1` in **release_tag**. The tag must already exist.
+4. Open the repository's **Actions** tab and select **Publish SmartTar packages**. Pushing the tag starts it automatically. To start or repeat the release manually, select **Run workflow**, choose branch **main**, and enter the tag, for example `v1.0.0`, in **release_tag**. The tag must already exist.
 5. Wait for the whole workflow to pass, including the checks of the published public repository. A completed build or signing step alone does not prove the update channel works.
 6. Download the **smarttar-release-verification** artifact from the successful run and keep its release evidence. Only then announce that the package update is available.
 
@@ -69,16 +69,18 @@ The current build and validation scripts intentionally pin the release they test
 | --- | --- |
 | `smarttar.py`, `install.sh`, `uninstall.sh` | Application version, setup output, and current-version comments |
 | `packaging/arch/PKGBUILD.in`, `packaging/arch/smarttar`, `packaging/arch/README.install` | `pkgver`, `pkgrel`, launcher label, and installed guide |
-| `tools/build_package.sh` | `build_helper_version`, expected package filename, and recorded `package_release` |
-| `tools/test_arch_package.sh` | `test_version`, package metadata expectations, target version, and recorded release number |
-| `tools/test_live_repository.sh` | Accepted `SMARTTAR_EXPECTED_VERSION`, required Pacman package version, and expected release number |
-| `.github/workflows/packages.yml`, `.github/workflows/publish-packages.yml` | Package filename, release examples, and workflow version labels |
+| `packaging/arch/smarttar-handler.desktop`, `packaging/arch/smarttar-right-click.desktop`, `packaging/arch/smarttar.svg` | Must match `handler_fields`, `right_click_action` and `SMARTTAR_ICON` in `smarttar.py`. A test compares them |
+| `tools/build_package.sh` | `build_helper_version`, default `SOURCE_DATE_EPOCH`, bundled source files, expected package filename, and recorded `package_release` |
+| `tools/test_arch_package.sh` | `test_version`, dependencies, allowed package files, target version, and recorded release number |
+| `tools/test_live_repository.sh` | Accepted `SMARTTAR_EXPECTED_VERSION`, dependencies, the retained older package to update from, and expected release number |
+| `.github/workflows/packages.yml`, `.github/workflows/publish-packages.yml` | Package filename, bundled source files, release examples, and workflow version labels |
+| `docs/screenshots/` | New pictures from `tools/capture_screenshots.py` when windows changed |
 | Other versioned tools and tests | Current helper versions, package filenames, and expected release records in `tools/` and `tests/` |
 | README, changelog, and release evidence | Current version, new behavior, actual verification results, and release links |
 
 Reset `pkgrel` to `1` for a new application version. If a package-only revision is deliberately supported later, update every hardcoded release-number check along with the recipe. Review version matches individually. Preserve older-version migration fixtures, historical benchmark records, and screenshot provenance instead of applying a blind replacement.
 
-Run the full application matrix and Arch package checks after these edits. For the first release after v0.4.0, add and record a real production-to-production upgrade check using the retained signed production package. The synthetic older-version test remains a separate regression check.
+Run the full application matrix, the window walk-through and the Arch package checks after these edits. The live check installs the retained signed production package of version 0.4.0 and updates it with a normal `pacman -Syu`. The synthetic older-version test remains a separate regression check.
 
 ## Build and installed layout
 
@@ -87,12 +89,12 @@ The package recipe is `packaging/arch/PKGBUILD.in`. `tools/build_package.sh` bun
 From a clean, reviewed checkout in an Arch-compatible build environment:
 
 ```bash
-bash tools/build_package.sh artifacts/package-v0.4.1
+bash tools/build_package.sh artifacts/package-v1.0.0
 ```
 
 Use a new output directory. The helper refuses to overwrite its package output. Its `--prepare-only` option prepares the checksummed source and recipe without invoking `makepkg`.
 
-The package owns `/usr/bin/smarttar`, `/usr/lib/smarttar/smarttar.py`, and `/usr/share/applications/smarttar-handler.desktop`, plus its license and short installation guide. The package does not own the user's installed third-party apps, application shortcuts, association rollback record, or legacy-script backups.
+The package owns `/usr/bin/smarttar`, `/usr/lib/smarttar/smarttar.py`, the menu entry, the icon and the right-click action, plus its license and short installation guide. The package does not own the user's installed third-party apps, application shortcuts, association rollback record, or legacy-script backups.
 
 `install.sh` separates system setup from desktop migration. Its privileged repository helper installs the signed package, then `/usr/bin/smarttar --migrate` runs as the invoking normal user. Never run desktop migration from a root package hook. It must preserve each user's independent preferences.
 
@@ -115,7 +117,7 @@ Keep the repository's testing status honest. Automated installation in an isolat
 
 The workflow checks actual public HTTPS downloads after publishing, including the package, repository database, manifest, and their signatures. `tools/test_live_repository.sh` then uses the real bootstrap helper in a disposable Arch container, installs from that public repository, and verifies normal-user migration and preservation of existing apps and preferences.
 
-For the first production release, the subsequent `pacman -Syu` check is deliberately a no-op for SmartTar because the clean installation is already current. It is not evidence of a production-version upgrade. The actual older-version transition is tested separately using a synthetic `0.3.0` package and the `0.4.0` package with a disposable signing key. The v0.4.1 live check now obtains the retained signed v0.4.0 package from the original distribution commit, checks its recorded SHA-256 and requires a trusted package signature in the disposable container, then upgrades it using normal Pacman system updates. This check is pending until the publication workflow completes.
+The live check then obtains the retained signed v0.4.0 package from the original distribution commit, checks its recorded SHA-256 and requires a trusted package signature in the disposable container. A normal Pacman system update has to bring it to the new version. The transition from a synthetic `0.3.0` package is tested separately with a disposable signing key. Version 0.4.1 was a source update only and was never published as a package.
 
 ### Verified v0.4.0 release
 
@@ -139,4 +141,4 @@ If the signing key might be exposed, stop publishing with it and handle key revo
 
 Record the source revision, application version, package version and release, public signing fingerprint, package hash, workflow result, and published install or upgrade checks. The **smarttar-release-verification** artifact contains the validated release, build, signed-upgrade test, publication, live-signature, and live-system-test records. Keep private keys and credentials out of that evidence.
 
-The existing v0.3.0 screenshots show actual application dialogs. They do not demonstrate Pacman trust setup, repository publication, or an operating-system upgrade, and should not be used as evidence for those checks.
+The pictures in `docs/screenshots/` show real windows with example apps. `capture.json` records the version, the source revision and the system they were made on. They do not demonstrate Pacman trust setup, repository publication, or an operating-system upgrade, and should not be used as evidence for those checks.

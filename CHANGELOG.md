@@ -1,8 +1,46 @@
 # Changelog
 
+## 1.0.0
+
+The first full version. It is made for people who are new to Linux: open a download, click Install, and find the app in the menu.
+
+**More downloads**
+
+- Install apps from `.tar.xz`, `.tar.bz2`, `.tar.zst`, `.tar`, `.zip`, `.7z`, `.rar` and other archives, not only from `.tar.gz`.
+- Take apps out of `.deb` and `.rpm` packages without running their install scripts.
+- Install `.flatpakref` files with Flatpak, Arch packages with Pacman, Java apps from `.jar` files and plain Linux programs without an ending.
+- Open `.run` and `.sh` installers only after a warning, with a choice to read them first.
+- Continue with the real download when it is packed inside another archive.
+- Explain downloads that cannot be installed: Windows, Mac, Android and Snap files, source code, themes, Steam tools, web pages with the wrong name, checksum files, and unfinished, empty or damaged files.
+- Recognize files by their contents, so a wrong or missing ending does not matter.
+
+**Easier to use**
+
+- One question with an Install button instead of a list of technical choices. Everything else is under More options.
+- Apps get their real name, version, icon and menu section, also from inside AppImages.
+- A SmartTar window in the app menu to open and remove apps, choose a download, look up which file to download and change what a double-click does.
+- Updates replace the old version and keep the menu entry. Old versions and removed apps go to the Trash.
+- A right-click action, Install with SmartTar, for AppImages and all other downloads.
+- A progress window with a Cancel button for large downloads.
+- Offers to install missing system parts, Java, Flatpak or FUSE 2, and explains in plain words why an app did not start.
+- Setup with one short line. It also works on a Steam Deck, for one account and without system changes.
+
+**Safer**
+
+- Every new format goes through the same checks as before: no paths or links that leave the app's folder, size limits, and no changes between looking and unpacking.
+- A failed installation or update brings the previous version back.
+- Closing any window with Escape or its X button now counts as Cancel. Earlier versions showed an error for some windows.
+
+**For developers**
+
+- New commands: `--install`, `--list`, `--remove`.
+- More than 440 tests on Python 3.10 to 3.14 and on Arch Linux, and an automatic walk through the real windows on a virtual KDE desktop.
+
+Not tested yet: real downloads on a real CachyOS laptop, and a real Steam Deck. The example apps in the tests are made up.
+
 ## 0.4.1
 
-Status: Testing. Source update prepared for signed publication. Native CachyOS verification and the production upgrade check are pending.
+Status: Source update only. It was never published as a package, and version 1.0.0 includes all of its changes.
 
 - Explain unsuccessful system updates in plain language and give recovery instructions for CachyOS mirror and dependency problems.
 - Keep the original Pacman output and exit failure. Do not silently skip packages, bypass signatures, force partial updates, or migrate desktop settings after failed setup.
