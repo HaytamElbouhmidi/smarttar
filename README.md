@@ -145,7 +145,7 @@ sudo pacman -R smarttar
 
 ## How well is it tested?
 
-Every change runs through more than 400 automatic checks on GitHub, on Ubuntu and on Arch Linux. One of them clicks through the real windows to install, update and remove example apps. Every new version is also installed and updated from the public update source on a fresh Arch Linux system before I call it done.
+Every change runs through more than 400 automatic checks on GitHub, on Ubuntu and on Arch Linux. One of them sets up SmartTar on a virtual KDE desktop, opens example downloads with a double-click and presses the real buttons to install, update and remove apps. Every new version is also installed and updated from the public update source on a fresh Arch Linux system before I call it done.
 
 These checks use made-up example apps that are packed like the well-known ones. They cannot cover every app on the internet and every real computer. Version 1.0.0 still needs a test with real downloads on a real CachyOS laptop. If an app is not recognized or does not open, please [tell me about it](https://github.com/HaytamElbouhmidi/smarttar/issues) and add the link to the download.
 

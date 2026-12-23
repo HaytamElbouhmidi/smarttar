@@ -255,7 +255,7 @@ The second line adds a test with an archive larger than 1 GiB. It needs about 2.
 | --- | --- | --- |
 | SmartTar tests | Ubuntu with Python 3.10, 3.12 and 3.14 | Recognition, unpacking, damaged and hostile archives, installing, updating, removing, settings, every window with simulated answers, setup scripts |
 | SmartTar Arch package | Arch Linux | The same tests on Arch, the package build and a signed update with a temporary key |
-| SmartTar windows | Arch Linux with a virtual KDE desktop | `tools/capture_screenshots.py` starts the real program, presses the real buttons and checks the result on the disk |
+| SmartTar windows | Arch Linux with a virtual KDE desktop | `tools/capture_screenshots.py` runs the real setup, asks the desktop which app opens each kind of download, opens examples the way a double-click does, presses the real buttons and checks the result on the disk |
 | Publish SmartTar packages | Arch Linux, only for a version tag | All of the above that is needed for a release, then the installation and update from the public package source |
 
 The example apps in the tests are made up. Their folders are built like the ones of well-known apps, but the programs inside are placeholders. A passed test shows that SmartTar picks and installs the right file. It does not show that a certain app from a website works.

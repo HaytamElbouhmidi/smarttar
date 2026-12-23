@@ -33,6 +33,7 @@ PACKAGE_NAME = re.compile(rf"smarttar-({SEMVER})-([1-9][0-9]*)-any\.pkg\.tar\.zs
 MAX_DATABASE_BYTES = 4 * 1024 * 1024
 MAX_DATABASE_EXPANDED_BYTES = 4 * 1024 * 1024
 MAX_PACKAGE_BYTES = 32 * 1024 * 1024
+LIVE_ATTEMPTS = 26
 
 
 class PublicationError(Exception):
@@ -438,7 +439,8 @@ def verify_live(public_key, verified_release, output):
     release = verify_release_record(verified_release)
     with verification_key(public_key) as keyring, tempfile.TemporaryDirectory(prefix="smarttar-live-check-") as temporary:
         directory = Path(temporary)
-        for attempt in range(6):
+        # GitHub's download cache can serve the previous files for five minutes after a release.
+        for attempt in range(LIVE_ATTEMPTS):
             try:
                 database = directory / "smarttar.db"
                 download(SERVER + "/smarttar.db", database, MAX_DATABASE_BYTES)
@@ -462,10 +464,10 @@ def verify_live(public_key, verified_release, output):
                     raise PublicationError("The public signed release record does not match the requested source.")
                 break
             except PublicationError:
-                if attempt == 5:
+                if attempt == LIVE_ATTEMPTS - 1:
                     raise
-                print("Waiting for consistent signed files from the public download cache.")
-                time.sleep(10)
+                print("Waiting for consistent signed files from the public download cache.", flush=True)
+                time.sleep(15)
         write_json(output, {
             "status": "passed", "version": release["version"], "package_release": release["package_release"],
             "source_commit": release["source_commit"], "server": SERVER,
