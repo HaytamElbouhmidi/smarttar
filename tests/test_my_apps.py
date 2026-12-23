@@ -62,7 +62,11 @@ class UpdateTests(MyAppsCase):
         self.assertTrue((folder / "payload/Notebook/notebook").read_bytes().endswith(b"1.9.0"))
         self.assertEqual((self.menu / "smarttar-notebook.desktop").read_text(), entry, "Pinned shortcuts must keep working")
         self.assertEqual((self.trash(), self.leftovers()), (["notebook"], []))
-        self.assertTrue((self.home / ".local/share/Trash/files/notebook/payload/Notebook/notebook").read_bytes().endswith(b"1.8.0"))
+        trashed = self.home / ".local/share/Trash/files/notebook"
+        self.assertTrue((trashed / "payload/Notebook/notebook").read_bytes().endswith(b"1.8.0"))
+        self.assertIn(f"\nPath={self.apps}/notebook-1.8.0\n", (self.home / ".local/share/Trash/info/notebook.trashinfo").read_text())
+        trashed.rename(self.apps / "notebook-1.8.0")  # This is what Restore in the Trash does.
+        self.assertEqual(self.titles(), ["Notebook 1.8.0", "Notebook 1.9.0"])
 
     def test_app_from_an_earlier_smarttar_is_listed_and_replaced(self):
         old = self.apps / "notebook-1.7.0-linux-x64"

@@ -114,6 +114,7 @@ MAX_TAR_OVERHEAD_BYTES = 384 * 1024 * 1024
 MAX_ZIP_DIRECTORY_BYTES = 64 * 1024 * 1024
 MAX_DECODER_MEMORY = 1024 * 1024 * 1024
 MAX_CLUE_BYTES = 8 * 1024 * 1024
+MAX_LINK_STEPS = 5_000_000
 MAX_ICON_BYTES = 4 * 1024 * 1024
 COPY_CHUNK_BYTES = 1024 * 1024
 
@@ -592,10 +593,15 @@ def package_links(entries: list[Entry]) -> dict[str, str]:
             if target.startswith("/"):
                 target = posixpath.relpath(posixpath.normpath(target).lstrip("/") or ".", here or ".")
             targets[entry.path] = target
+    steps = 0
 
     def follow(path: str, hops: int = 0) -> str | None:
+        nonlocal steps
         current: list[str] = []
         for part in path.split("/"):
+            steps += 1
+            if steps > MAX_LINK_STEPS:
+                raise SmartTarError("Archive link chain exceeds 40 resolutions.")
             if part in ("", "."):
                 continue
             if part == "..":
@@ -692,8 +698,10 @@ def _validated_entry(member: tarfile.TarInfo, seen: set[str], total_bytes: int, 
     if name == ".":
         raise SmartTarError("An archive file cannot replace its extraction directory.")
     if name in seen:
+        if member.isdir() and name + "/" in seen:
+            return None, total_bytes  # Some tools list the same folder twice, which changes nothing.
         raise SmartTarError(f"Duplicate archive path: {name}")
-    seen.add(name)
+    seen.update((name, name + "/") if member.isdir() else (name,))
     if not (member.isfile() or member.isdir() or member.issym() or member.islnk()) or member.issparse():
         raise SmartTarError(f"Unsupported sparse or special archive member: {name}")
     if not 0 <= member.size <= MAX_FILE_BYTES:
@@ -2675,7 +2683,8 @@ def _publish(staging: Path, root: Path, desktop_dir: Path, plan: InstallPlan, re
                 _write_file(launcher, previous_launcher.decode("utf-8", errors="surrogateescape"), ".smarttar-desktop-", True)
         raise
     if parked is not None:
-        _discard(parked)
+        # Restoring it from the Trash later must not collide with the new version.
+        _discard(parked, root / f"{earlier.slug}-{slugify(earlier.version) or 'old'}")
         parked.parent.rmdir()
     for app in plan.replaces:
         if app.folder != target:
@@ -2686,10 +2695,10 @@ def _publish(staging: Path, root: Path, desktop_dir: Path, plan: InstallPlan, re
     return target
 
 
-def _discard(folder: Path) -> None:
+def _discard(folder: Path, original: Path) -> None:
     """Move an old version to the Trash. Without a usable Trash it is kept next to the apps."""
     try:
-        move_to_trash(folder)
+        move_to_trash(folder, original)
     except OSError:
         folder.rename(folder.parent.parent / f".previous-{folder.name}-{time.strftime('%Y%m%d-%H%M%S')}")
 
@@ -2788,12 +2797,12 @@ def app_is_running(app: InstalledApp) -> bool:
     return False
 
 
-def move_to_trash(path: Path) -> Path:
-    """Move a folder to the desktop's Trash, where it can still be restored."""
+def move_to_trash(path: Path, original: Path | None = None) -> Path:
+    """Move a folder to the desktop's Trash, where it can still be restored to its original place."""
     trash = data_home() / "Trash"
     (trash / "files").mkdir(parents=True, exist_ok=True, mode=0o700)
     (trash / "info").mkdir(parents=True, exist_ok=True, mode=0o700)
-    note = f"[Trash Info]\nPath={urllib.parse.quote(str(path))}\nDeletionDate={time.strftime('%Y-%m-%dT%H:%M:%S')}\n"
+    note = f"[Trash Info]\nPath={urllib.parse.quote(str(original or path))}\nDeletionDate={time.strftime('%Y-%m-%dT%H:%M:%S')}\n"
     for number in range(1, 10_000):
         name = path.name if number == 1 else f"{path.name}.{number}"
         info = trash / "info" / f"{name}.trashinfo"

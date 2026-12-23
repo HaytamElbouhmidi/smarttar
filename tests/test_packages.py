@@ -82,6 +82,12 @@ class PackageTests(unittest.TestCase):
         self.assertTrue((folder / "payload/opt/shortcut").is_dir() and not (folder / "payload/opt/shortcut").is_symlink())
         self.assertFalse(Path("/tmp/evil").exists())
 
+    def test_links_that_multiply_are_refused_quickly(self):
+        """Each link names the next one many times, which would take forever without a limit."""
+        links = [(f"opt/Weather/l{number}", "/".join([f"l{number + 1}", ".."] * 30) + f"/l{number + 1}") for number in range(18)]
+        with patch.object(smarttar, "MAX_LINK_STEPS", 200_000), self.assertRaisesRegex(smarttar.SmartTarError, "link chain"):
+            self.deb(files=[*FILES, ("opt/Weather/sub/data", b"x", 0o644)], links=[*LINKS, *links, ("opt/Weather/l18", "sub")])
+
     def test_start_scripts_lead_to_the_real_program(self):
         script = samples.script('exec /usr/share/weather/weather "$@"\n')
         files = [("usr/bin/weather", script, 0o755), ("usr/share/weather/weather", APP, 0o755), ("usr/share/applications/weather.desktop", MENU, 0o644)]

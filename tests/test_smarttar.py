@@ -103,6 +103,26 @@ class SmartTarTests(unittest.TestCase):
         with self.assertRaisesRegex(SmartTarError, "Duplicate"):
             inspect_archive(archive)
 
+    def test_folder_that_is_listed_twice_is_harmless(self):
+        path = self.root / "twice.tar.gz"
+        with tarfile.open(path, "w:gz") as stream:
+            for name in ("app", "app/data", "app", "./app/data/"):
+                entry = tarfile.TarInfo(name)
+                entry.type = tarfile.DIRTYPE
+                stream.addfile(entry)
+            entry = tarfile.TarInfo("app/data/one.txt")
+            entry.size = 1
+            stream.addfile(entry, io.BytesIO(b"1"))
+        unpack_checked(inspect_archive(path), self.root / "twice")
+        self.assertEqual((self.root / "twice/app/data/one.txt").read_bytes(), b"1")
+        with tarfile.open(path, "w:gz") as stream:
+            for kind in (tarfile.REGTYPE, tarfile.DIRTYPE):
+                entry = tarfile.TarInfo("app")
+                entry.type = kind
+                stream.addfile(entry)
+        with self.assertRaisesRegex(SmartTarError, "Duplicate"):
+            inspect_archive(path)
+
     def test_file_used_as_directory_is_rejected(self):
         archive = self.archive(files=[("folder", "file", 0o644), ("folder/nested", "file", 0o644)])
         with self.assertRaisesRegex(SmartTarError, "used as a directory"):

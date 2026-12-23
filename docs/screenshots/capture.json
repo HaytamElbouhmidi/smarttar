@@ -1,12 +1,24 @@
 {
   "capture_helper_version": "1.0.0",
   "smarttar_version": "1.0.0",
-  "captured_utc": "2026-12-23T19:46:53+00:00",
-  "source_revision": "e49ef601500fc742efe52de3cd4d11ef2489ba5c",
+  "captured_utc": "2026-12-23T19:58:08+00:00",
+  "source_revision": "2c16b653672efba6f91e7512d0297c661778932c",
   "operating_system": "Ubuntu 24.04.5 LTS",
   "kdialog": "kdialog 23.08.5",
   "window_manager": "kwin_x11",
-  "windows_answered": 19,
+  "windows_answered": 20,
+  "file_types_that_open_with_smarttar": {
+    "example.AppImage": "application/vnd.appimage",
+    "example.deb": "application/vnd.debian.binary-package",
+    "example.rpm": "application/x-rpm",
+    "example.tar": "application/x-tar",
+    "example.tar.bz2": "application/x-bzip2-compressed-tar",
+    "example.tar.gz": "application/x-compressed-tar",
+    "example.tar.xz": "application/x-xz-compressed-tar",
+    "example.tar.zst": "application/x-zstd-compressed-tar",
+    "example.tgz": "application/x-compressed-tar",
+    "example.zip": "application/zip"
+  },
   "provenance": "Real SmartTar and KDialog windows in a private virtual desktop. The downloads are harmless examples made for this check and none of them was started. Colors and window borders depend on the desktop theme.",
   "tested_on_a_real_cachyos_computer": false,
   "screenshots": [
@@ -62,8 +74,8 @@
     {
       "file": "08-my-apps.png",
       "width": 520,
-      "height": 241,
-      "sha256": "f5270a14505e88b1c9e280bcd9901df7c96983da435eff348f96e462a701387f",
+      "height": 262,
+      "sha256": "183c1ce1d0f7ad8b6d5cd738255b91f41217429c5fe9cd214f54961e061f20e0",
       "caption": "Every app that was installed with SmartTar."
     },
     {
