@@ -1,8 +1,8 @@
 {
   "capture_helper_version": "1.0.0",
   "smarttar_version": "1.0.0",
-  "captured_utc": "2026-12-23T19:58:08+00:00",
-  "source_revision": "2c16b653672efba6f91e7512d0297c661778932c",
+  "captured_utc": "2026-12-23T20:00:22+00:00",
+  "source_revision": "a1e72dca6dda4995a7b4c5ef81ca179f8a7b4958",
   "operating_system": "Ubuntu 24.04.5 LTS",
   "kdialog": "kdialog 23.08.5",
   "window_manager": "kwin_x11",
