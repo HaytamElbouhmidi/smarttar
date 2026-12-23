@@ -18,6 +18,8 @@ On Windows you download a file, double-click it and click Install. I built Smart
 
 ## Set it up once
 
+> **Good to know:** The signed package of version 1.0.0 is not in the update source yet. Until it is, the line below installs version 0.4.0, which only opens `.tar.gz` and AppImage files. If you want 1.0.0 right away and have not set up SmartTar before, use the line for your account only under **Other ways to set it up**.
+
 1. Open **Konsole** from your app menu.
 2. Copy this line. Paste it into Konsole with **Ctrl+Shift+V** and press **Enter**.
 
@@ -47,7 +49,7 @@ curl -fsSL https://raw.githubusercontent.com/HaytamElbouhmidi/smarttar/main/inst
 
 **Steam Deck.** Use the normal line from above in Desktop Mode. The setup notices SteamOS and installs SmartTar for your account only. I have not tested this on a real Steam Deck yet.
 
-**Already using an earlier SmartTar?** Version 1.0.0 arrives with your next system update. Then open any `.tar.gz` or AppImage with SmartTar once. After that it also shows up in your app menu and offers to open the new file types. Your installed apps stay where they are.
+**Already using an earlier SmartTar?** Version 1.0.0 arrives with a normal system update once it is published. Then open any `.tar.gz` or AppImage with SmartTar once. After that it also shows up in your app menu and offers to open the new file types. Your installed apps stay where they are.
 
 </details>
 
@@ -145,7 +147,7 @@ sudo pacman -R smarttar
 
 ## How well is it tested?
 
-Every change runs through more than 400 automatic checks on GitHub, on Ubuntu and on Arch Linux. One of them sets up SmartTar on a virtual KDE desktop, opens example downloads with a double-click and presses the real buttons to install, update and remove apps. Every new version is also installed and updated from the public update source on a fresh Arch Linux system before I call it done.
+Every change runs through more than 400 automatic checks on GitHub, on Ubuntu and on Arch Linux. One of them sets up SmartTar on a virtual KDE desktop, opens example downloads with a double-click and presses the real buttons to install, update and remove apps. Every published package is also installed from the public update source on a fresh Arch Linux system.
 
 These checks use made-up example apps that are packed like the well-known ones. They cannot cover every app on the internet and every real computer. Version 1.0.0 still needs a test with real downloads on a real CachyOS laptop. If an app is not recognized or does not open, please [tell me about it](https://github.com/HaytamElbouhmidi/smarttar/issues) and add the link to the download.
 

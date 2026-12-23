@@ -2,6 +2,8 @@
 
 ## 1.0.0
 
+Status: The source is complete and passed all automatic checks. The signed package is not published yet.
+
 The first full version. It is made for people who are new to Linux: open a download, click Install, and find the app in the menu.
 
 **More downloads**

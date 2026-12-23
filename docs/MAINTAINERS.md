@@ -54,6 +54,7 @@ The workflow is **Publish SmartTar packages**, defined in [publish-packages.yml]
 4. Open the repository's **Actions** tab and select **Publish SmartTar packages**. Pushing the tag starts it automatically. To start or repeat the release manually, select **Run workflow**, choose branch **main**, and enter the tag, for example `v1.0.0`, in **release_tag**. The tag must already exist.
 5. Wait for the whole workflow to pass, including the checks of the published public repository. A completed build or signing step alone does not prove the update channel works.
 6. Download the **smarttar-release-verification** artifact from the successful run and keep its release evidence. Only then announce that the package update is available.
+7. Remove the note about the missing package under **Set it up once** in the README and the status line in the changelog, add the release record to `docs/releases/`, and create the release page on GitHub.
 
 The workflow validates the stable tag, matching version, and trusted `main` ancestry before running the selected release code. It runs the application regression suite, builds as a non-root user, and tests a signed package upgrade with a disposable test key before the production signing key is made available.
 

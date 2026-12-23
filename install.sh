@@ -65,7 +65,7 @@ download_and_continue() {
 }
 
 install_package() {
-    local helper="$script_dir/tools/configure_repository.py" public_key="$script_dir/packaging/keys/smarttar.asc"
+    local helper="$script_dir/tools/configure_repository.py" public_key="$script_dir/packaging/keys/smarttar.asc" installed newest
     if [[ ! -x /usr/bin/python3 ]] || ! command -v sudo >/dev/null 2>&1
     then
         stop 'Python and sudo are required for the one-time system package setup.'
@@ -80,6 +80,15 @@ install_package() {
         stop 'The SmartTar system package is not available. Existing user settings were not changed.'
     fi
     "$system_command" --migrate
+    installed="$("$system_command" --version 2>/dev/null || true)"
+    newest="$(sed -n 's/^VERSION = "\([0-9.]*\)"$/\1/p' "$script_dir/smarttar.py")"
+    if [[ -n "$installed" && -n "$newest" && "$installed" != "$newest" ]]
+    then
+        # The source on GitHub can be ahead of the signed package for a while.
+        printf '\nSmartTar %s is ready. Version %s is not in the update source yet.\n' "$installed" "$newest"
+        printf 'It arrives with your normal system updates as soon as it is published.\n'
+        return
+    fi
     printf '\nSmartTar is ready. You find it in your app menu.\n'
     printf 'Double-click a downloaded app to install it, or right-click it and choose Install with SmartTar.\n'
     printf 'New versions of SmartTar arrive with your normal system updates.\n'

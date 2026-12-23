@@ -7,6 +7,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import smarttar
+
 
 PROJECT = Path(__file__).resolve().parents[1]
 
@@ -101,7 +103,7 @@ class OneLineSetupTests(unittest.TestCase):
         self.archive = self.root / "main.tar.gz"
         subprocess.run(["tar", "-czf", str(self.archive), "-C", str(self.root), "smarttar-main"], check=True)
         (self.root / "os-release").write_text("ID=cachyos\n")
-        for tool in ("bash", "tar", "curl", "mktemp", "rm", "mkdir", "install", "dirname", "grep", "python3", "cat", "gzip", "chmod"):
+        for tool in ("bash", "tar", "curl", "mktemp", "rm", "mkdir", "install", "dirname", "grep", "sed", "python3", "cat", "gzip", "chmod"):
             (self.bin / tool).symlink_to(shutil.which(tool))
         self.stub("kdialog", "exit 0")
         self.stub("xdg-mime", "printf 'smarttar-handler.desktop\\n'")
@@ -131,8 +133,17 @@ class OneLineSetupTests(unittest.TestCase):
     def test_one_line_sets_up_the_signed_package(self):
         result = self.pipe()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual([line.split("/")[-1] for line in self.calls()], ["configure_repository.py", "smarttar --migrate"])
+        self.assertEqual([line.split("/")[-1] for line in self.calls()], ["configure_repository.py", "smarttar --migrate", "smarttar --version"])
         self.assertIn("SmartTar is ready. You find it in your app menu.", result.stdout)
+
+    def test_package_that_is_older_than_the_source_is_named(self):
+        command = self.system / "bin/smarttar"
+        for version, older in (("0.4.0", True), (smarttar.VERSION, False)):
+            command.write_text(f"#!/bin/sh\n[ \"$1\" = --version ] && echo {version}\nexit 0\n")
+            result = self.pipe()
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(f"SmartTar 0.4.0 is ready. Version {smarttar.VERSION} is not in the update source yet." in result.stdout, older)
+            self.assertEqual("You find it in your app menu" in result.stdout, not older)
 
     def test_failed_step_is_passed_on(self):
         self.stub("sudo", "exit 27")

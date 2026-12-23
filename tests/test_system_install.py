@@ -490,7 +490,7 @@ class PackageShellFlowTests(unittest.TestCase):
         lines = self.log.read_text().splitlines()
         self.assertEqual(lines, [
             "helper", "/usr/bin/python3", str(self.project / "tools/configure_repository.py"),
-            "--key", str(self.project / "packaging/keys/smarttar.asc"), "command --migrate",
+            "--key", str(self.project / "packaging/keys/smarttar.asc"), "command --migrate", "command --version",
         ])
         self.assertFalse((self.data / "smarttar/smarttar.py").exists())
         self.assertTrue(self.sentinel.exists())
