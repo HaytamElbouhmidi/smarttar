@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """SmartTar v1.0.0 walk-through of the real windows by Haytam Elbouhmidi.
 
-I start SmartTar in a private virtual desktop with its own empty home folder, press the
-same buttons that a person would press, and check what ends up on the disk. A picture of
-each important window is saved on the way.
+I set up SmartTar in a private virtual desktop with its own empty home folder, open
+downloads the way a double-click does, press the same buttons that a person would press,
+and check what ends up on the disk. A picture of each important window is saved on the way.
 
 The downloads are made up for this check and none of them is ever started. The pictures
 show real KDialog windows, but they do not replace a test on a real CachyOS computer.
@@ -32,7 +32,7 @@ from pathlib import Path
 
 VERSION = "1.0.0"
 REPOSITORY = Path(__file__).resolve().parents[1]
-REQUIRED_TOOLS = ("kdialog", "xvfb-run", "xauth", "import", "identify", "xdotool", "dbus-run-session")
+REQUIRED_TOOLS = ("kdialog", "xdg-mime", "xvfb-run", "xauth", "import", "identify", "xdotool", "dbus-run-session")
 WINDOW_MANAGERS = (("kwin_x11", "--no-kactivities"), ("openbox", "--sm-disable"))
 WINDOW_TITLE = "^SmartTar($|[[:space:]])"
 PROVENANCE = (
@@ -55,31 +55,35 @@ class Step:
     caption: str = ""
 
 
-def walk_through(downloads: Path) -> list[tuple[Path | None, list[Step]]]:
+def walk_through(downloads: Path) -> list[tuple[str, Path | None, list[Step]]]:
+    """How each part starts, which file it opens, and the windows that have to appear."""
     return [
-        (downloads / "Sketchpad-2.4.1-x86_64.AppImage", [
+        ("right-click command", downloads / "Sketchpad-2.4.1-x86_64.AppImage", [
             Step("Install Sketchpad?", "main", "01-install.png", "SmartTar shows the name and version and asks before it installs anything."),
             Step("Sketchpad is installed", "cancel", "02-installed.png", "The app is in the menu and can be opened right away."),
-            Step("Should SmartTar open your downloads?", "cancel"),
         ]),
-        (downloads / "notebook-1.8.0-linux-x64.tar.xz", [
+        ("double-click", downloads / "notebook-1.8.0-linux-x64.tar.xz", [
             Step("Install Notebook?", "second"),
             Step("What would you like to do with Notebook?", "cancel", "03-more-options.png", "More options for people who want to look inside first."),
             Step("Install Notebook?", "main"),
             Step("Notebook is installed", "cancel"),
         ]),
-        (downloads / "notebook-1.9.0-linux-x64.tar.xz", [
+        ("double-click", downloads / "notebook-1.9.0-linux-x64.zip", [
             Step("Update Notebook?", "main", "04-update.png", "A newer download updates the installed app."),
             Step("Notebook is up to date", "cancel"),
         ]),
-        (downloads / "SetupWizard.exe", [
+        ("double-click", downloads / "weather_3.2.1_amd64.deb", [
+            Step("Install Weather?", "main"),
+            Step("Weather is installed", "cancel"),
+        ]),
+        ("right-click command", downloads / "SetupWizard.exe", [
             Step("This is a Windows program", "cancel", "05-windows-download.png", "Downloads for other systems get a clear explanation."),
         ]),
-        (downloads / "holiday-letters.tar.gz", [
+        ("double-click", downloads / "holiday-letters.tar.gz", [
             Step("Unpack holiday-letters.tar.gz?", "main", "06-unpack.png", "Downloads without an app are unpacked into a new folder."),
             Step("Your files are ready", "cancel"),
         ]),
-        (None, [
+        ("app menu", None, [
             Step("What would you like to do?", "apps", "07-home.png", "The SmartTar window from the app menu."),
             Step("Your apps", "notebook", "08-my-apps.png", "Every app that was installed with SmartTar."),
             Step("Notebook Version 1.9.0", "remove", "09-one-app.png", "Open an app, put it on the desktop or remove it."),
@@ -100,11 +104,15 @@ def make_downloads(folder: Path) -> dict[Path, str]:
     (folder.parent / "Desktop").mkdir()
     image = samples.make_appimage(folder / "Sketchpad-2.4.1-x86_64.AppImage")
     os.truncate(image, 48 * 1024 * 1024)  # Empty space at the end gives the example a normal size.
-    for version in ("1.8.0", "1.9.0"):
-        samples.make_tar(folder / f"notebook-{version}-linux-x64.tar.xz", [
+    for version, make, ending in (("1.8.0", samples.make_tar, "tar.xz"), ("1.9.0", samples.make_zip, "zip")):
+        make(folder / f"notebook-{version}-linux-x64.{ending}", [
             ("Notebook/notebook", samples.program(marks=b"libQt6Widgets.so.6 " + version.encode()) + bytes(36_000_000), 0o755),
             ("Notebook/notebook.png", samples.PNG, 0o644), ("Notebook/readme.txt", b"This example is never started.\n", 0o644),
         ])
+    samples.make_deb(folder / "weather_3.2.1_amd64.deb", [
+        ("opt/Weather/weather", samples.program(marks=b"libQt6Widgets.so.6"), 0o755),
+        ("usr/share/applications/weather.desktop", samples.desktop("Weather", "/opt/Weather/weather %U", "weather"), 0o644),
+    ])
     (folder / "SetupWizard.exe").write_bytes(b"MZ" + bytes(4096))
     samples.make_tar(folder / "holiday-letters.tar.gz", [(f"letters/letter-{number}.txt", b"Hello from the beach\n" * 900, 0o644) for number in range(1, 5)])
     return {path: hashlib.sha256(path.read_bytes()).hexdigest() for path in folder.iterdir()}
@@ -165,7 +173,7 @@ def next_window(process: subprocess.Popen, text: str, earlier: set[tuple[str, st
                 time.sleep(0.6)  # Let the window finish drawing.
                 return window, words
             raise CaptureError(f"Expected a window with {text!r}, but SmartTar shows: {seen}")
-        if process.poll() is not None:
+        if process.poll():
             raise CaptureError(f"SmartTar ended with status {process.returncode} before the window {text!r}.")
         time.sleep(0.1)
     raise CaptureError(f"The window {text!r} did not appear. Last window: {seen or 'none'}")
@@ -228,6 +236,7 @@ def check_results(home: Path, downloads: dict[Path, str]) -> None:
     checks = {
         "Sketchpad is installed": (apps / "sketchpad/smarttar.json").is_file() and (menu / "smarttar-sketchpad.desktop").is_file(),
         "Sketchpad has its own icon": (apps / "sketchpad/icon.svg").is_file(),
+        "Weather came out of its package": (apps / "weather/payload/opt/Weather/weather").is_file(),
         "Notebook is gone from the menu": not (apps / "notebook").exists() and not (menu / "smarttar-notebook.desktop").exists(),
         "Both old versions are in the Trash": len(list((home / ".local/share/Trash/files").glob("notebook*"))) == 2,
         "The letters are unpacked": len(list((home / "Downloads/holiday-letters/letters").glob("*.txt"))) == 4,
@@ -240,6 +249,59 @@ def check_results(home: Path, downloads: dict[Path, str]) -> None:
         raise CaptureError("The walk-through did not leave the expected files behind.")
 
 
+def set_up(home: Path) -> dict[str, str]:
+    """Run the real manual setup and make sure that the desktop opens every kind of download with SmartTar."""
+    result = subprocess.run(["bash", str(REPOSITORY / "install.sh"), "--manual"], text=True, capture_output=True, timeout=90, check=False)
+    if result.returncode:
+        raise CaptureError(f"The setup ended with status {result.returncode}: {result.stdout}{result.stderr}")
+    program = home / ".local/share/smarttar/smarttar.py"
+    report = subprocess.run([sys.executable, str(program), "--doctor"], text=True, capture_output=True, timeout=90, check=False)
+    if report.returncode:
+        raise CaptureError(f"The setup check failed: {report.stdout}{report.stderr}")
+    print("OK: The setup is active on this desktop", flush=True)
+    sys.path.insert(0, str(REPOSITORY))
+    from tests import samples
+
+    folder = home / "types"
+    folder.mkdir()
+    for ending in ("tar.gz", "tgz", "tar.xz", "tar.bz2", "tar.zst", "tar"):
+        samples.make_tar(folder / f"example.{ending}", [("example/readme.txt", b"x", 0o644)])
+    samples.make_zip(folder / "example.zip", [("example/readme.txt", b"x", 0o644)])
+    samples.make_deb(folder / "example.deb", [("opt/example/readme.txt", b"x", 0o644)])
+    samples.make_rpm(folder / "example.rpm", [("opt/example/readme.txt", b"x", 0o644)])
+    samples.make_appimage(folder / "example.AppImage")
+    found = {}
+    for path in sorted(folder.iterdir()):
+        mime_type = command("xdg-mime", "query", "filetype", str(path)).strip()
+        default = command("xdg-mime", "query", "default", mime_type, check=False).strip()
+        print(f"{'OK' if default == 'smarttar-handler.desktop' else 'FAILED'}: {path.name} is {mime_type} and opens with {default or 'nothing'}", flush=True)
+        found[path.name] = mime_type
+        if default != "smarttar-handler.desktop":
+            raise CaptureError(f"A double-click on {path.name} does not open SmartTar.")
+    return found
+
+
+def start(way: str, path: Path | None, home: Path) -> subprocess.Popen:
+    """Open a download as the file manager does it, or start SmartTar from its menu entry."""
+    program = [sys.executable, str(home / ".local/share/smarttar/smarttar.py")]
+    opener = next((name for name in ("kioclient", "kioclient6", "kioclient5") if shutil.which(name)), None)
+    if way == "double-click" and opener:
+        words = [opener, "exec", str(path)]
+    else:
+        words = [*program, *([str(path)] if path else [])]
+    return subprocess.Popen(words, start_new_session=True)
+
+
+def smarttar_is_open(home: Path) -> bool:
+    for folder in Path("/proc").iterdir():
+        try:
+            if folder.name.isdigit() and str(home / ".local/share/smarttar/smarttar.py").encode() in (folder / "cmdline").read_bytes():
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def capture_session(session: Path) -> None:
     output = session / "screenshots"
     output.mkdir()
@@ -247,12 +309,13 @@ def capture_session(session: Path) -> None:
     downloads = make_downloads(home / "Downloads")
     pictures = []
     windows = 0
+    file_types = set_up(home)
     with (session / "manager.log").open("w", encoding="utf-8") as log:
         manager, manager_name = start_window_manager(log)
         try:
-            for path, steps in walk_through(home / "Downloads"):
-                words = [sys.executable, str(REPOSITORY / "smarttar.py"), *([str(path)] if path else [])]
-                process = subprocess.Popen(words, start_new_session=True)
+            for way, path, steps in walk_through(home / "Downloads"):
+                print(f"-- {way}: {path.name if path else 'SmartTar'}", flush=True)
+                process = start(way, path, home)
                 earlier: set[tuple[str, str]] = set()
                 try:
                     for step in steps:
@@ -265,7 +328,12 @@ def capture_session(session: Path) -> None:
                         print(f"OK: {step.text} -> {step.press}", flush=True)
                     status = process.wait(timeout=20)
                     if status:
-                        raise CaptureError(f"SmartTar ended with status {status}.")
+                        raise CaptureError(f"{way} ended with status {status}.")
+                    deadline = time.monotonic() + 10
+                    while smarttar_is_open(home):
+                        if time.monotonic() > deadline:
+                            raise CaptureError("SmartTar did not end after its last window was closed.")
+                        time.sleep(0.1)
                 finally:
                     stop_process(process)
             check_results(home, downloads)
@@ -280,6 +348,7 @@ def capture_session(session: Path) -> None:
         "kdialog": command("kdialog", "--version").strip(),
         "window_manager": manager_name,
         "windows_answered": windows,
+        "file_types_that_open_with_smarttar": file_types,
         "provenance": PROVENANCE,
         "tested_on_a_real_cachyos_computer": False,
         "screenshots": pictures,
@@ -290,7 +359,8 @@ def capture_session(session: Path) -> None:
 def isolated_environment(session: Path) -> dict[str, str]:
     keep = ("PATH", "GITHUB_SHA", "SSL_CERT_FILE")
     environment = {key: os.environ[key] for key in keep if key in os.environ}
-    version = re.search(r"(\d+)\.(\d+)", command("kdialog", "--version", timeout=30) if os.environ.get("DISPLAY") else "")
+    answer = subprocess.run(["kdialog", "--version"], env={**os.environ, "QT_QPA_PLATFORM": "offscreen"}, text=True, capture_output=True, timeout=30, check=False)
+    version = re.search(r"(\d+)\.\d+", answer.stdout)
     for folder in ("home", "runtime", "tmp"):
         (session / folder).mkdir(mode=0o700)
     environment.update({

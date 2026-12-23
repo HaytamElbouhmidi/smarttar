@@ -7,6 +7,7 @@ on:
       - packages
     paths:
       - 'smarttar.py'
+      - 'install.sh'
       - 'tests/samples.py'
       - 'tests/fixtures/**'
       - 'tools/capture_screenshots.py'
@@ -23,7 +24,7 @@ jobs:
     container: archlinux:base-devel
     steps:
       - name: Install a virtual KDE desktop in the disposable Arch container
-        run: pacman -Syu --noconfirm --needed python kdialog xdg-utils git dbus xorg-server-xvfb xorg-xauth xdotool imagemagick openbox ttf-dejavu breeze breeze-icons plasma-integration
+        run: pacman -Syu --noconfirm --needed python kdialog xdg-utils git dbus xorg-server-xvfb xorg-xauth xdotool imagemagick openbox ttf-dejavu breeze breeze-icons plasma-integration kde-cli-tools shared-mime-info zstd
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -32,7 +33,7 @@ jobs:
           useradd --create-home smarttar-test
           cp -r . /tmp/smarttar-windows-source
           chown -R smarttar-test:smarttar-test /tmp/smarttar-windows-source
-      - name: Install, update, open and remove example apps with real windows
+      - name: Set up SmartTar, open downloads and press the real buttons
         run: runuser -u smarttar-test -- python3 /tmp/smarttar-windows-source/tools/capture_screenshots.py --output /tmp/smarttar-windows-source/artifacts/screenshots
       - name: Save the pictures and their record
         uses: actions/upload-artifact@v7
