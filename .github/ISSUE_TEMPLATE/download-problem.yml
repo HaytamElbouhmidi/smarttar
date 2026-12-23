@@ -1,0 +1,28 @@
+name: A download does not work
+description: An app is not recognized, does not install or does not open
+title: 'Download problem: '
+body:
+  - type: input
+    id: link
+    attributes:
+      label: Link to the download
+      description: The page where you got the file, and the name of the file.
+      placeholder: https://example.org/download, example-app-1.0-linux.tar.gz
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+      description: What did you do, what did the window say, and what did you expect? A screenshot helps.
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Technical details
+      description: Optional. Open Konsole, run these two lines with the name of your file and paste what they print.
+      placeholder: |
+        smarttar --doctor
+        smarttar --inspect ~/Downloads/example-app-1.0-linux.tar.gz
+      render: text

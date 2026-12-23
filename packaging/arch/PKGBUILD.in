@@ -1,13 +1,17 @@
-# SmartTar v0.4.1 package recipe
+# SmartTar v1.0.0 package recipe
 # tools/build_package.sh supplies the checksum for the checked-out source bundle.
 pkgname=smarttar
-pkgver=0.4.1
+pkgver=1.0.0
 pkgrel=1
-pkgdesc='Install downloaded Linux apps and add them to the application menu'
+pkgdesc='Install, open and remove downloaded Linux apps with a few clicks'
 arch=('any')
 url='https://github.com/HaytamElbouhmidi/smarttar'
 license=('MIT')
-depends=('python>=3.10' 'kdialog' 'xdg-utils')
+depends=('python>=3.10' 'kdialog' 'xdg-utils' 'libarchive' 'hicolor-icon-theme')
+optdepends=('ark: open ZIP files that hold no app'
+            'polkit: install system parts and Arch packages after asking for the password'
+            'flatpak: install .flatpakref downloads from Flathub'
+            'java-runtime: run apps that come as .jar files')
 options=('!strip' '!debug')
 source=("smarttar-${pkgver}.tar")
 sha256sums=('@SOURCE_SHA256@')
@@ -25,6 +29,8 @@ package() {
     install -Dm755 "${srcdir}/smarttar.py" "${pkgdir}/usr/lib/smarttar/smarttar.py"
     install -Dm755 "${srcdir}/smarttar" "${pkgdir}/usr/bin/smarttar"
     install -Dm644 "${srcdir}/smarttar-handler.desktop" "${pkgdir}/usr/share/applications/smarttar-handler.desktop"
+    install -Dm644 "${srcdir}/smarttar-right-click.desktop" "${pkgdir}/usr/share/kio/servicemenus/smarttar.desktop"
+    install -Dm644 "${srcdir}/smarttar.svg" "${pkgdir}/usr/share/icons/hicolor/scalable/apps/smarttar.svg"
     install -Dm644 "${srcdir}/LICENSE" "${pkgdir}/usr/share/licenses/smarttar/LICENSE"
     install -Dm644 "${srcdir}/README.install" "${pkgdir}/usr/share/doc/smarttar/README.install"
 }

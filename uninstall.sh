@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SmartTar v0.4.1 per-user association removal
+# SmartTar v1.0.0 removal for this account
 set -euo pipefail
 
 if [[ "$EUID" -eq 0 || -n "${SUDO_USER:-}" || -n "${SUDO_UID:-}" ]]
@@ -19,7 +19,7 @@ then
     printf 'SmartTar preferences were removed for this account. The system package is still installed.\n'
     printf 'To remove the package from this computer, run: sudo pacman -R smarttar\n'
     printf 'Other accounts must restore their own SmartTar preferences before package removal.\n'
-    printf 'Previously installed applications and legacy backups have been kept.\n'
+    printf 'Apps that you installed with SmartTar stay in your app menu and keep working.\n'
     exit 0
 fi
 
@@ -34,5 +34,6 @@ fi
 
 python3 "$script_path" --restore-association
 rm -- "$script_path"
-printf 'SmartTar file association and handler removed.\n'
-printf 'Previously installed applications, including AppImages, remain in ~/.local/opt/smarttar.\n'
+printf 'SmartTar was removed from this account. Your downloads open with the same apps as before.\n'
+printf 'Apps that you installed with SmartTar stay in your app menu and keep working.\n'
+printf 'Their files are in ~/.local/opt/smarttar.\n'

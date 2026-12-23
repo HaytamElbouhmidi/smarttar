@@ -1,4 +1,4 @@
-"""SmartTar v0.3.0 independent AppImage MIME upgrade and rollback tests."""
+"""SmartTar v1.0.0 file type setup, upgrade and rollback checks."""
 
 import json
 import os
@@ -62,16 +62,56 @@ class AppImageAssociationTests(unittest.TestCase):
     def configure(self):
         return smarttar.configure_association(self.root / "SmartTar path/smarttar.py")
 
-    def test_handler_advertises_only_specific_archive_and_appimage_types(self):
+    def test_handler_advertises_only_download_types(self):
         self.initial_preferences()
         self.assertTrue(self.configure())
         handler = (self.data / "applications" / smarttar.DESKTOP_ID).read_text()
         mime_line = next(line for line in handler.splitlines() if line.startswith("MimeType="))
         declared = set(mime_line.partition("=")[2].split(";")) - {""}
-        self.assertEqual(declared, {smarttar.MIME_TYPE, "application/vnd.appimage", "application/x-iso9660-appimage", "application/x-appimage"})
-        self.assertNotIn("application/x-executable", handler)
-        self.assertNotIn("application/octet-stream", handler)
-        self.assertNotIn("application/x-sharedlib", handler)
+        self.assertEqual(declared, {*smarttar.MIME_TYPES, *smarttar.OFFERED_MIME_TYPES})
+        self.assertEqual(len(smarttar.MIME_TYPES), len(set(smarttar.MIME_TYPES)))
+        self.assertFalse(set(smarttar.MIME_TYPES) & set(smarttar.OFFERED_MIME_TYPES))
+        for mime_type in ("application/x-executable", "application/octet-stream", "application/x-sharedlib", "application/x-shellscript", "text/plain", "text/html"):
+            self.assertNotIn(mime_type, declared)
+
+    def test_only_types_that_hold_apps_become_the_default(self):
+        original = self.initial_preferences()
+        self.configure()
+        changed = (self.config / "mimeapps.list").read_text()
+        for mime_type in smarttar.OFFERED_MIME_TYPES:
+            self.assertNotIn(mime_type + "=", changed)
+        self.assertIn("text/plain=org.kde.kate.desktop;\n", changed)
+        self.assertIn("application/zip", smarttar.MIME_TYPES)
+        for mime_type in ("application/x-7z-compressed", "application/vnd.rar", "application/x-ms-dos-executable", "application/x-java-archive"):
+            self.assertNotIn(mime_type, smarttar.MIME_TYPES)
+        smarttar.restore_association()
+        self.assertEqual((self.config / "mimeapps.list").read_text(), original)
+
+    def test_new_types_after_an_update_remember_their_own_previous_app(self):
+        original = "[Default Applications]\napplication/zip=org.kde.ark.desktop;\napplication/x-xz-compressed-tar=special.desktop;\n"
+        (self.config / "mimeapps.list").write_text(original)
+        with patch.object(smarttar, "MORE_MIME_TYPES", ()), patch.object(smarttar, "MIME_TYPES", (smarttar.MIME_TYPE, *smarttar.APPIMAGE_MIME_TYPES)):
+            self.configure()
+        settings = self.config / "smarttar/association.json"
+        older = json.loads(settings.read_text())
+        older.pop("types")
+        settings.write_text(json.dumps(older))
+        self.configure()
+        self.assertEqual(json.loads(settings.read_text())["types"]["application/zip"]["previous_default"], "org.kde.ark.desktop")
+        smarttar.restore_association()
+        self.assertEqual((self.config / "mimeapps.list").read_text().strip(), original.strip())
+
+    def test_answer_is_missing_only_for_types_the_desktop_does_not_know(self):
+        nothing = subprocess.CompletedProcess([], 0, "\n", "")
+        types = self.data / "mime/application"
+        types.mkdir(parents=True)
+        with patch.dict(os.environ, {"XDG_DATA_DIRS": str(self.root / "none")}):
+            self.assertFalse(smarttar.default_confirmed("application/x-appimage", nothing), "Without a type list this must stay a warning")
+            (types / "x-compressed-tar.xml").write_text("<mime-type/>")
+            self.assertTrue(smarttar.default_confirmed("application/x-appimage", nothing))
+            self.assertFalse(smarttar.default_confirmed(smarttar.MIME_TYPE, nothing))
+            other = subprocess.CompletedProcess([], 0, "org.kde.ark.desktop\n", "")
+            self.assertFalse(smarttar.default_confirmed("application/x-appimage", other))
 
     def test_each_desktop_gets_each_specific_association(self):
         self.initial_preferences()

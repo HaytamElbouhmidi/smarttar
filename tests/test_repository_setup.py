@@ -1,4 +1,4 @@
-"""SmartTar v0.4.1 signed repository bootstrap checks without root changes."""
+"""SmartTar v1.0.0 signed repository bootstrap checks without root changes."""
 
 from contextlib import redirect_stderr, redirect_stdout
 import gzip
@@ -39,15 +39,15 @@ def signature_status(signer=repository.FINGERPRINT, primary=repository.FINGERPRI
 
 def descriptor(**changes):
     fields = {
-        "NAME": "smarttar", "VERSION": "0.4.1-1", "ARCH": "any",
-        "FILENAME": "smarttar-0.4.1-1-any.pkg.tar.zst", "SHA256SUM": "a" * 64, "PGPSIG": "AQID",
+        "NAME": "smarttar", "VERSION": "1.0.0-1", "ARCH": "any",
+        "FILENAME": "smarttar-1.0.0-1-any.pkg.tar.zst", "SHA256SUM": "a" * 64, "PGPSIG": "AQID",
     }
     fields.update(changes)
     return "\n\n".join(f"%{key}%\n{value}" for key, value in fields.items()) + "\n"
 
 
 def database(entries=None):
-    entries = entries if entries is not None else [("smarttar-0.4.1-1/desc", descriptor().encode())]
+    entries = entries if entries is not None else [("smarttar-1.0.0-1/desc", descriptor().encode())]
     output = io.BytesIO()
     with tarfile.open(fileobj=output, mode="w:gz") as archive:
         for name, payload in entries:
@@ -171,7 +171,7 @@ class KeyAndSignatureTests(unittest.TestCase):
 
 class MetadataTests(unittest.TestCase):
     def test_expected_single_package_record_is_accepted(self):
-        self.assertEqual(repository.inspect_database(database()), "0.4.1-1")
+        self.assertEqual(repository.inspect_database(database()), "1.0.0-1")
 
     def test_previous_signed_package_metadata_remains_accepted(self):
         older = descriptor(VERSION="0.4.0-1", FILENAME="smarttar-0.4.0-1-any.pkg.tar.zst")
@@ -180,7 +180,7 @@ class MetadataTests(unittest.TestCase):
     def test_wrong_package_identity_architecture_filename_checksum_or_signature_is_rejected(self):
         changes = (
             {"NAME": "other"}, {"ARCH": "x86_64"}, {"FILENAME": "../smarttar.pkg.tar.zst"},
-            {"SHA256SUM": "not-a-checksum"}, {"PGPSIG": ""}, {"VERSION": "0.4.1-0"}, {"VERSION": "0.4.1"},
+            {"SHA256SUM": "not-a-checksum"}, {"PGPSIG": ""}, {"VERSION": "1.0.0-0"}, {"VERSION": "1.0.0"},
         )
         for fields in changes:
             with self.subTest(fields=fields):
@@ -245,7 +245,7 @@ class MetadataTests(unittest.TestCase):
             workspace = Path(directory)
             with patch.object(repository, "download", side_effect=[database(), b"signature"]):
                 with patch.object(repository, "run_tool", return_value=signature_status()) as run:
-                    self.assertEqual(repository.verify_repository(workspace, workspace / "public.gpg"), "0.4.1-1")
+                    self.assertEqual(repository.verify_repository(workspace, workspace / "public.gpg"), "1.0.0-1")
             self.assertEqual(run.call_args.args[0], "gpgv")
             self.assertIn("--status-fd", run.call_args.args)
 
@@ -538,10 +538,10 @@ class RepositoryTransactionTests(unittest.TestCase):
         self.start_patch(patch.object(repository, "read_regular", side_effect=owned_read))
         self.backup = self.start_patch(patch.object(repository, "backup_config", side_effect=private_backup))
         self.prepare = self.start_patch(patch.object(repository, "prepare_public_key", return_value=(self.key, self.root / "public.gpg")))
-        self.verify = self.start_patch(patch.object(repository, "verify_repository", return_value="0.4.1-1"))
+        self.verify = self.start_patch(patch.object(repository, "verify_repository", return_value="1.0.0-1"))
         self.effective = self.start_patch(patch.object(repository, "check_effective_config"))
         self.confirm = self.start_patch(patch.object(repository, "confirm", return_value=True))
-        self.run = self.start_patch(patch.object(repository, "run_tool", return_value="smarttar 0.4.1-1\n"))
+        self.run = self.start_patch(patch.object(repository, "run_tool", return_value="smarttar 1.0.0-1\n"))
 
     def start_patch(self, patcher):
         result = patcher.start()
@@ -631,7 +631,7 @@ class RepositoryTransactionTests(unittest.TestCase):
             "system update did not complete", "Read Pacman's message above",
             "sudo cachyos-rate-mirrors", "sudo pacman -Syyu",
             "sudo pacman -Syu", "invalid signature", "Do not disable signature checks",
-            "bash install.sh", "settings were rolled back",
+            "run the SmartTar setup again", "settings were rolled back",
         ):
             self.assertIn(message, output)
         pacman_calls = [item for item in self.run.call_args_list if item.args[0] == "pacman"]

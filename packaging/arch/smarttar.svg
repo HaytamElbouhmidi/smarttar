@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>SmartTar</title>
+  <rect x="3.750" y="3.750" width="56.500" height="56.500" rx="11" fill="#202522" stroke="#5c635f" stroke-width="1.500"/>
+  <path d="M12 36h9.500l4.500 7.500h12l4.500-7.500H52v12a4 4 0 0 1-4 4H16a4 4 0 0 1-4-4z" fill="#e5e5e5"/>
+  <path d="M27.500 11h9v13.500H45L32 38.500 19 24.500h8.500z" fill="#00a950"/>
+</svg>

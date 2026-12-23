@@ -355,7 +355,9 @@ class AppImageTests(unittest.TestCase):
         executable = installed / "payload" / image.name
         launcher = next(self.launchers.glob("*.desktop")).read_text()
         self.assertIn("Exec=" + smarttar.desktop_quote(str(executable)) + "\n", launcher)
-        self.assertEqual(sum(line.startswith("Exec=") for line in launcher.splitlines()), 1)
+        entry, _, action = launcher.partition("\n[Desktop Action smarttar-remove]\n")
+        self.assertEqual(sum(line.startswith("Exec=") for line in entry.splitlines()), 1)
+        self.assertEqual([line for line in action.splitlines() if line.startswith("Exec=")][0].split(" --remove ")[1], installed.name)
 
     def test_control_characters_cannot_inject_a_launcher(self):
         image = self.fixture("Bad\nExec=unexpected.AppImage")
@@ -386,54 +388,45 @@ class AppImageTests(unittest.TestCase):
 
     def test_gui_routes_case_insensitive_appimage(self):
         image = self.fixture("Widget.APPIMAGE")
-        with patch.object(smarttar, "run_appimage_gui") as gui:
-            with patch.object(smarttar, "inspect_archive") as archive:
-                smarttar.run_gui(image)
-        gui.assert_called_once_with(image)
+        with patch.object(smarttar, "offer_single_file") as offer, patch.object(smarttar, "inspect_archive") as archive:
+            smarttar.run_gui(image)
+        self.assertEqual((offer.call_args.args[0].image, offer.call_args.args[0].kind), (image, "appimage"))
         archive.assert_not_called()
 
-    def scripted_dialogs(self, responses):
-        calls = []
+    def answer_windows(self, image, *answers):
+        """Open the download and press the given buttons: 0 is the main button and 2 is Cancel."""
+        texts = []
+        answers = list(answers)
 
-        def dialog(*args):
-            self.assertTrue(responses, f"Unexpected dialog {args!r}")
-            option, result, output = responses.pop(0)
-            self.assertEqual(args[0], option)
-            calls.append(args)
-            return subprocess.CompletedProcess(args, result, output, "")
+        def respond(*args):
+            self.assertEqual(args[0], "kdialog", "Only windows may be opened")
+            texts.append(args[-1])
+            return subprocess.CompletedProcess(args, answers.pop(0), "", "")
 
-        return calls, dialog
+        with patch.object(smarttar, "app_root", return_value=self.apps), patch.object(smarttar, "application_dir", return_value=self.launchers), \
+                patch.object(smarttar.shutil, "which", side_effect=lambda name: name if name == "kdialog" else None), \
+                patch.object(smarttar, "run_command", side_effect=respond), patch.object(smarttar.subprocess, "Popen") as popen:
+            smarttar.run_gui(image)
+        self.assertEqual(answers, [])
+        popen.assert_not_called()
+        return texts
 
     def test_gui_install_requires_confirmation_and_does_not_launch(self):
-        image = self.fixture()
-        responses = [("--menu", 0, "install\n"), ("--yesno", 0, ""), ("--msgbox", 0, "")]
-        calls, dialog = self.scripted_dialogs(responses)
-        with patch.object(smarttar, "app_root", return_value=self.apps):
-            with patch.object(smarttar, "application_dir", return_value=self.launchers):
-                with patch.object(smarttar, "dialog", side_effect=dialog):
-                    with patch.object(smarttar.subprocess, "Popen") as popen:
-                        smarttar.run_appimage_gui(image)
-        self.assertEqual(responses, [])
-        self.assertIn("trust", calls[1][1].lower())
-        self.assertTrue((self.launchers / "smarttar-widget-1.2.desktop").is_file())
-        popen.assert_not_called()
+        texts = self.answer_windows(self.fixture(), 0, 1)
+        self.assertIn("trust", texts[0].lower())
+        self.assertIn("is installed", texts[1])
+        self.assertTrue((self.launchers / "smarttar-widget.desktop").is_file())
 
     def test_gui_cancellation_leaves_download_and_installation_untouched(self):
         image = self.fixture()
         before = image.read_bytes(), image.stat().st_mode
-        responses = [("--menu", 0, "install\n"), ("--yesno", 1, ""), ("--menu", 1, "")]
-        _, dialog = self.scripted_dialogs(responses)
-        with patch.object(smarttar, "app_root", return_value=self.apps):
-            with patch.object(smarttar, "application_dir", return_value=self.launchers):
-                with patch.object(smarttar, "dialog", side_effect=dialog):
-                    smarttar.run_appimage_gui(image)
-        self.assertEqual(responses, [])
+        self.answer_windows(image, 2)
         self.assertEqual((image.read_bytes(), image.stat().st_mode), before)
         self.assert_unpublished()
 
 
 NATIVE_PROBE_SOURCE = r"""
-/* SmartTar v0.3.0 synthetic marked-runtime launcher fixture */
+/* SmartTar v1.0.0 synthetic marked-runtime launcher fixture */
 #include <stdio.h>
 
 int main(void) {

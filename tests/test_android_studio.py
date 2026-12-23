@@ -212,16 +212,15 @@ class AndroidStudioTests(unittest.TestCase):
 
         def respond(*args):
             self.assertEqual(args[0], "kdialog")
-            self.assertIn("--menu", args)
             calls.append(args)
-            return subprocess.CompletedProcess(args, 1, "", "")
+            return subprocess.CompletedProcess(args, 2, "", "")
 
         with patch.object(smarttar, "run_command", side_effect=respond), \
-                patch.object(smarttar.shutil, "which", return_value="/test/kdialog"):
+                patch.object(smarttar.shutil, "which", side_effect=lambda name: name if name == "kdialog" else None):
             smarttar.run_gui(archive)
         self.assertEqual(len(calls), 1)
-        self.assertIn("Install Android Studio", calls[0])
-        self.assertNotIn("Install portable application", calls[0])
+        self.assertIn("Install Android Studio?", calls[0][-1])
+        self.assertIn("Install", calls[0])
 
     def test_gui_does_not_offer_install_for_unsupported_bundle(self):
         archive = self.archive(metadata=self.metadata(arch="aarch64"))
@@ -229,16 +228,15 @@ class AndroidStudioTests(unittest.TestCase):
 
         def respond(*args):
             self.assertEqual(args[0], "kdialog")
-            self.assertIn("--menu", args)
             calls.append(args)
-            return subprocess.CompletedProcess(args, 1, "", "")
+            return subprocess.CompletedProcess(args, 2, "", "")
 
         with patch.object(smarttar, "run_command", side_effect=respond), \
-                patch.object(smarttar.shutil, "which", return_value="/test/kdialog"):
+                patch.object(smarttar.shutil, "which", side_effect=lambda name: name if name == "kdialog" else None):
             smarttar.run_gui(archive)
         self.assertEqual(len(calls), 1)
-        self.assertNotIn("install", calls[0])
-        self.assertIn("extract", calls[0])
+        self.assertNotIn("Install", calls[0])
+        self.assertNotIn("Install ", calls[0][-1])
 
     def test_insufficient_disk_space_leaves_destination_absent(self):
         info = self.inspect(self.archive())

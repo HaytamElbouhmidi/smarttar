@@ -1,4 +1,4 @@
-"""SmartTar v0.2.0 archive and installation tests."""
+"""SmartTar v1.0.0 archive and installation checks."""
 
 import io
 import json
@@ -157,7 +157,7 @@ class SmartTarTests(unittest.TestCase):
                 line = default_line(xdg_config / "kde-mimeapps.list") or default_line(xdg_config / "mimeapps.list")
                 current = line.partition("=")[2].strip().split(";")[0] if line else "org.kde.ark.desktop"
                 return subprocess.CompletedProcess(args, 0, current + "\n", "")
-            if args[:1] == ("kbuildsycoca6",):
+            if args[0] in ("kbuildsycoca6", "update-desktop-database"):
                 return subprocess.CompletedProcess(args, 0, "", "")
             raise AssertionError(args)
 
@@ -190,7 +190,7 @@ class SmartTarTests(unittest.TestCase):
         def fake_run(*args):
             if args[:3] == ("xdg-mime", "query", "default"):
                 return subprocess.CompletedProcess(args, 0, "smarttar-handler.desktop\n", "")
-            if args[:1] == ("kbuildsycoca6",):
+            if args[0] in ("kbuildsycoca6", "update-desktop-database"):
                 return subprocess.CompletedProcess(args, 0, "", "")
             raise AssertionError(args)
 

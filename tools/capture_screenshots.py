@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
-"""SmartTar v0.4.1 real KDialog screenshot capture by Haytam Elbouhmidi.
+"""SmartTar v1.0.0 walk-through of the real windows by Haytam Elbouhmidi.
 
-I capture actual SmartTar windows in a private Xvfb/Openbox test session.
-The archive and AppImage header fixtures are synthetic and never executed.
-Dialog responses are supplied by this helper after each real window is captured.
-These images are not native CachyOS, KDE Plasma, or DEsk compatibility tests.
+I start SmartTar in a private virtual desktop with its own empty home folder, press the
+same buttons that a person would press, and check what ends up on the disk. A picture of
+each important window is saved on the way.
+
+The downloads are made up for this check and none of them is ever started. The pictures
+show real KDialog windows, but they do not replace a test on a real CachyOS computer.
 """
 
 from __future__ import annotations
 
 import argparse
 import hashlib
-import io
+import html
 import json
 import os
 import platform
@@ -21,33 +23,21 @@ import signal
 import struct
 import subprocess
 import sys
-import tarfile
 import tempfile
 import time
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from unittest.mock import patch
 
 
-VERSION = "0.4.1"
+VERSION = "1.0.0"
 REPOSITORY = Path(__file__).resolve().parents[1]
-SCREENSHOTS = (
-    ("--menu", "01-main-menu.png", "install\n", "Choose what to do with a downloaded archive."),
-    ("--yesno", "02-install-confirmation.png", "", "Review the application and destination before installing."),
-    ("--msgbox", "03-install-complete.png", "", "The example application has been copied into the private test directory."),
-    ("--menu", "04-appimage-menu.png", "install\n", "Choose to install the synthetic AppImage header fixture."),
-    ("--yesno", "05-appimage-confirmation.png", "", "Review the AppImage copy and application-menu shortcut before installing."),
-    ("--msgbox", "06-appimage-complete.png", "", "The synthetic AppImage header fixture has been copied without running it."),
-)
-REQUIRED_TOOLS = (
-    "kdialog", "Xvfb", "xvfb-run", "xauth", "openbox", "import", "identify", "xdotool", "dbus-run-session",
-)
+REQUIRED_TOOLS = ("kdialog", "xvfb-run", "xauth", "import", "identify", "xdotool", "dbus-run-session")
+WINDOW_MANAGERS = (("kwin_x11", "--no-kactivities"), ("openbox", "--sm-disable"))
+WINDOW_TITLE = "^SmartTar($|[[:space:]])"
 PROVENANCE = (
-    "Actual SmartTar KDialog windows captured in an automated Linux Xvfb/Openbox session "
-    "using a harmless example archive and a synthetic AppImage header fixture. "
-    "Responses were supplied by the capture helper. Neither fixture was executed. "
-    "The AppImage fixture is not a complete publisher AppImage or a runtime compatibility test. "
-    "Appearance may differ on CachyOS, KDE Plasma, or DEsk."
+    "Real SmartTar and KDialog windows in a private virtual desktop. The downloads are harmless examples "
+    "made for this check and none of them was started. Colors and window borders depend on the desktop theme."
 )
 
 
@@ -55,300 +45,265 @@ class CaptureError(Exception):
     pass
 
 
-def command(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
-    result = subprocess.run(args, text=True, capture_output=True, timeout=5, check=False)
-    if check and result.returncode:
-        raise CaptureError(f"{args[0]} failed: {result.stderr.strip() or result.stdout.strip()}")
-    return result
+@dataclass(frozen=True)
+class Step:
+    """One window: what it has to say, which button to press, and where to save its picture."""
+
+    text: str
+    press: str
+    picture: str = ""
+    caption: str = ""
 
 
-def stop_process(process: subprocess.Popen, *, group: bool = False) -> None:
-    if process.poll() is not None:
-        return
-    try:
-        if group:
-            os.killpg(process.pid, signal.SIGTERM)
-        else:
-            process.terminate()
-        process.wait(timeout=3)
-    except subprocess.TimeoutExpired:
-        if group:
-            os.killpg(process.pid, signal.SIGKILL)
-        else:
-            process.kill()
-        process.wait(timeout=3)
-    except ProcessLookupError:
-        process.wait(timeout=3)
+def walk_through(downloads: Path) -> list[tuple[Path | None, list[Step]]]:
+    return [
+        (downloads / "Sketchpad-2.4.1-x86_64.AppImage", [
+            Step("Install Sketchpad?", "main", "01-install.png", "SmartTar shows the name and version and asks before it installs anything."),
+            Step("Sketchpad is installed", "cancel", "02-installed.png", "The app is in the menu and can be opened right away."),
+            Step("Should SmartTar open your downloads?", "cancel"),
+        ]),
+        (downloads / "notebook-1.8.0-linux-x64.tar.xz", [
+            Step("Install Notebook?", "second"),
+            Step("What would you like to do with Notebook?", "cancel", "03-more-options.png", "More options for people who want to look inside first."),
+            Step("Install Notebook?", "main"),
+            Step("Notebook is installed", "cancel"),
+        ]),
+        (downloads / "notebook-1.9.0-linux-x64.tar.xz", [
+            Step("Update Notebook?", "main", "04-update.png", "A newer download updates the installed app."),
+            Step("Notebook is up to date", "cancel"),
+        ]),
+        (downloads / "SetupWizard.exe", [
+            Step("This is a Windows program", "cancel", "05-windows-download.png", "Downloads for other systems get a clear explanation."),
+        ]),
+        (downloads / "holiday-letters.tar.gz", [
+            Step("Unpack holiday-letters.tar.gz?", "main", "06-unpack.png", "Downloads without an app are unpacked into a new folder."),
+            Step("Your files are ready", "cancel"),
+        ]),
+        (None, [
+            Step("What would you like to do?", "apps", "07-home.png", "The SmartTar window from the app menu."),
+            Step("Your apps", "notebook", "08-my-apps.png", "Every app that was installed with SmartTar."),
+            Step("Notebook Version 1.9.0", "remove", "09-one-app.png", "Open an app, put it on the desktop or remove it."),
+            Step("Remove Notebook?", "main"),
+            Step("Notebook was removed", "main"),
+            Step("Your apps", "cancel"),
+            Step("What would you like to do?", "cancel"),
+        ]),
+    ]
 
 
-def owned_window_details(process: subprocess.Popen) -> list[dict[str, str]]:
-    result = command("xdotool", "search", "--all", "--pid", str(process.pid), check=False)
-    details = []
-    for window in result.stdout.split()[:8] if result.returncode == 0 else []:
-        if not window.isdigit():
-            continue
-        owner = command("xdotool", "getwindowpid", window, check=False)
-        if owner.returncode or owner.stdout.strip() != str(process.pid):
-            continue
-        title = command("xdotool", "getwindowname", window, check=False)
-        geometry = command("xdotool", "getwindowgeometry", "--shell", window, check=False)
-        details.append({
-            "window": window,
-            "title": title.stdout[:512].strip(),
-            "geometry": geometry.stdout[:1024].strip(),
-        })
-    return details
-
-
-def window_for(
-    process: subprocess.Popen, title: str, diagnostics: dict[str, object] | None = None,
-    *, timeout_seconds: float = 10,
-) -> str:
-    diagnostics = diagnostics if diagnostics is not None else {}
-    diagnostics["expected_title"] = repr(title)
-    diagnostics["controlled_pid"] = str(process.pid)
-    deadline = time.monotonic() + timeout_seconds
-    while time.monotonic() < deadline:
-        if process.poll() is not None:
-            raise CaptureError("KDialog exited before its window could be captured.")
-        result = command(
-            "xdotool", "search", "--all", "--onlyvisible", "--pid", str(process.pid),
-            "--name", "^" + re.escape(title) + "($|[[:space:]])", check=False,
-        )
-        matches = result.stdout.split() if result.returncode == 0 else []
-        diagnostics["last_search"] = (
-            f"exit {result.returncode}, matches {len(matches)}, stderr {result.stderr[-1024:]!r}"
-        )
-        if len(matches) > 1:
-            raise CaptureError("More than one window matched the controlled KDialog process.")
-        if matches:
-            window = matches[0]
-            if not window.isdigit():
-                raise CaptureError("The X11 window identifier is invalid.")
-            if command("xdotool", "getwindowpid", window).stdout.strip() != str(process.pid):
-                raise CaptureError("The window does not belong to the controlled KDialog process.")
-            geometry = command("xdotool", "getwindowgeometry", "--shell", window).stdout
-            values = dict(line.split("=", 1) for line in geometry.splitlines() if "=" in line)
-            width = int(values.get("WIDTH", "0"))
-            height = int(values.get("HEIGHT", "0"))
-            window_title = command("xdotool", "getwindowname", window, check=False)
-            diagnostics["last_owned_window"] = (
-                f"id {window}, geometry {geometry[:1024]!r}, "
-                f"title {window_title.stdout[:512].strip()!r}, title query exit {window_title.returncode}"
-            )
-            diagnostics["accepted_geometry"] = "width 120..1440, height 70..1000"
-            if 120 <= width <= 1440 and 70 <= height <= 1000:
-                time.sleep(0.4)
-                if process.poll() is not None:
-                    raise CaptureError("KDialog exited before painting completed.")
-                return window
-        time.sleep(0.1)
-    diagnostics["owned_window_probe"] = owned_window_details(process)
-    raise CaptureError(f"No acceptable visible KDialog window appeared within {timeout_seconds:g} seconds.")
-
-
-def log_tail(path: Path) -> str:
-    try:
-        with path.open("rb") as stream:
-            stream.seek(0, os.SEEK_END)
-            stream.seek(max(0, stream.tell() - 4096))
-            lines = stream.read(4096).decode("utf-8", errors="replace").splitlines()
-        return "\n".join(lines[-12:]) or "(empty)"
-    except OSError as exc:
-        return f"(unavailable: {exc})"
-
-
-def wait_for_manager(process: subprocess.Popen, session: Path) -> None:
-    deadline = time.monotonic() + 10
-    state = "No desktop count has been reported."
-    while time.monotonic() < deadline:
-        if process.poll() is not None:
-            raise CaptureError(f"Openbox exited during startup: {log_tail(session / 'openbox.log')!r}")
-        result = command("xdotool", "get_num_desktops", check=False)
-        count = result.stdout.strip()
-        if result.returncode == 0 and count.isdigit() and int(count) > 0:
-            return
-        state = f"exit {result.returncode}, output {result.stdout[-512:]!r}, error {result.stderr[-512:]!r}"
-        time.sleep(0.1)
-    raise CaptureError(f"Openbox did not become ready: {state}. Log tail: {log_tail(session / 'openbox.log')!r}")
-
-
-def verify_png(path: Path) -> tuple[int, int]:
-    if not path.is_file() or not 100 < path.stat().st_size < 32 * 1024 * 1024:
-        raise CaptureError(f"The screenshot is missing or has an unexpected size: {path.name}")
-    with path.open("rb") as image:
-        header = image.read(24)
-    if header[:8] != b"\x89PNG\r\n\x1a\n" or header[12:16] != b"IHDR":
-        raise CaptureError(f"The screenshot is not a PNG image: {path.name}")
-    width, height = struct.unpack(">II", header[16:24])
-    if not 120 <= width <= 1460 or not 70 <= height <= 1040:
-        raise CaptureError(f"The screenshot dimensions are unexpected: {width} x {height}")
-    colors = command("identify", "-format", "%k", str(path)).stdout.strip()
-    if not colors.isdigit() or int(colors) < 16:
-        raise CaptureError(f"The screenshot appears blank or unpainted: {path.name}")
-    return width, height
-
-
-def make_example(archive: Path) -> None:
-    executable = Path("/usr/bin/true")
-    payload = executable.read_bytes()
-    if not payload.startswith(b"\x7fELF"):
-        raise CaptureError("The trusted /usr/bin/true fixture is not a Linux ELF executable.")
-    files = (
-        ("Example-App/example-app", payload, 0o755),
-        ("Example-App/README.txt", b"SmartTar v0.4.1 screenshot fixture. This example is not run.\n", 0o644),
-    )
-    with tarfile.open(archive, "w:gz") as stream:
-        for name, contents, mode in files:
-            member = tarfile.TarInfo(name)
-            member.size = len(contents)
-            member.mode = mode
-            stream.addfile(member, io.BytesIO(contents))
-
-
-def make_appimage_example(image: Path) -> None:
-    payload = bytearray(Path("/usr/bin/true").read_bytes())
-    if len(payload) <= 64 or payload[:4] != b"\x7fELF":
-        raise CaptureError("The trusted /usr/bin/true fixture is not a Linux ELF executable.")
-    payload[8:11] = b"AI\x02"
-    image.write_bytes(payload)
-    image.chmod(0o644)
-
-
-def capture_session(session: Path, output: Path) -> None:
-    if not session.is_dir() or output != session / "screenshots":
-        raise CaptureError("The capture worker requires its private session directory.")
-    if not os.environ.get("DISPLAY") or not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
-        raise CaptureError("The isolated X11 and D-Bus sessions are not available.")
+def make_downloads(folder: Path) -> dict[Path, str]:
+    """Create the example downloads and remember their checksums."""
     sys.path.insert(0, str(REPOSITORY))
-    import smarttar
+    from tests import samples
 
-    output.mkdir()
-    archive = session / "Example-App.tar.gz"
-    make_example(archive)
-    appimage = session / "Example-AppImage.AppImage"
-    make_appimage_example(appimage)
-    appimage_digest = hashlib.sha256(appimage.read_bytes()).hexdigest()
-    records = []
-    title = f"SmartTar v{smarttar.VERSION}"
-    install_root = session / "Applications"
-    launcher_root = session / "Desktop-Entries"
+    folder.mkdir(parents=True)
+    (folder.parent / "Desktop").mkdir()
+    image = samples.make_appimage(folder / "Sketchpad-2.4.1-x86_64.AppImage")
+    os.truncate(image, 48 * 1024 * 1024)  # Empty space at the end gives the example a normal size.
+    for version in ("1.8.0", "1.9.0"):
+        samples.make_tar(folder / f"notebook-{version}-linux-x64.tar.xz", [
+            ("Notebook/notebook", samples.program(marks=b"libQt6Widgets.so.6 " + version.encode()) + bytes(36_000_000), 0o755),
+            ("Notebook/notebook.png", samples.PNG, 0o644), ("Notebook/readme.txt", b"This example is never started.\n", 0o644),
+        ])
+    (folder / "SetupWizard.exe").write_bytes(b"MZ" + bytes(4096))
+    samples.make_tar(folder / "holiday-letters.tar.gz", [(f"letters/letter-{number}.txt", b"Hello from the beach\n" * 900, 0o644) for number in range(1, 5)])
+    return {path: hashlib.sha256(path.read_bytes()).hexdigest() for path in folder.iterdir()}
 
-    def capture_dialog(*args: str) -> subprocess.CompletedProcess[str]:
-        index = len(records)
-        if index >= len(SCREENSHOTS):
-            raise CaptureError("SmartTar displayed an unexpected additional dialog.")
-        option, filename, response, caption = SCREENSHOTS[index]
-        stage = f"Dialog {index + 1}/{len(SCREENSHOTS)} ({filename})"
-        if manager.poll() is not None:
-            raise CaptureError(
-                f"{stage}: the isolated Openbox window manager exited before capture.\n"
-                f"Openbox log tail: {log_tail(session / 'openbox.log')!r}"
-            )
-        if not args or args[0] != option:
-            raise CaptureError(f"{stage}: expected {option}, received {args!r}.")
-        invocation = ["kdialog", "--title", title, *args]
-        log_path = session / f"dialog-{index + 1}.log"
-        diagnostics = {}
-        print(f"Capturing {stage}", flush=True)
-        with log_path.open("w", encoding="utf-8") as log:
-            try:
-                process = subprocess.Popen(invocation, stdout=log, stderr=log)
-            except OSError as exc:
-                raise CaptureError(f"{stage}: could not start KDialog: {exc}") from exc
-            try:
-                window = window_for(process, title, diagnostics, timeout_seconds=20 if index == 0 else 10)
-                if command("xdotool", "getwindowpid", window).stdout.strip() != str(process.pid):
-                    raise CaptureError("The controlled window changed before capture.")
-                path = output / filename
-                command("import", "-window", window, "-frame", str(path))
-                width, height = verify_png(path)
-                records.append({
-                    "file": filename,
-                    "caption": caption,
-                    "fixture": "Synthetic archive" if index < 3 else "Synthetic AppImage header fixture",
-                    "width": width,
-                    "height": height,
-                    "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-                })
-                print(f"Captured {filename}: {width} x {height}", flush=True)
-            except (CaptureError, OSError, ValueError, subprocess.SubprocessError) as exc:
-                stop_process(process)
-                log.flush()
-                window_details = json.dumps(diagnostics, ensure_ascii=True, sort_keys=True)
-                raise CaptureError(
-                    f"{stage}: {exc}\nWindow diagnostics: {window_details}\n"
-                    f"Controlled KDialog log tail: {log_tail(log_path)!r}"
-                ) from exc
-            finally:
-                stop_process(process)
-        return subprocess.CompletedProcess(invocation, 0, response, "")
 
-    with (session / "openbox.log").open("w", encoding="utf-8") as log:
-        manager = subprocess.Popen(["openbox", "--sm-disable"], stdout=log, stderr=log)
+def command(*args: str, check: bool = True, timeout: float = 15) -> str:
+    result = subprocess.run(args, text=True, capture_output=True, timeout=timeout, check=False)
+    if check and result.returncode:
+        raise CaptureError(f"{args[0]} failed: {result.stderr.strip() or result.stdout.strip() or result.returncode}")
+    return result.stdout
+
+
+def stop_process(process: subprocess.Popen) -> None:
+    """End a process group that this tool started itself."""
+    for attempt in (signal.SIGTERM, signal.SIGKILL):
+        if process.poll() is not None:
+            return
         try:
-            wait_for_manager(manager, session)
-            with patch.object(smarttar, "dialog", side_effect=capture_dialog), \
-                    patch.object(smarttar, "app_root", return_value=install_root), \
-                    patch.object(smarttar, "application_dir", return_value=launcher_root):
-                smarttar.run_gui(archive)
-                smarttar.run_gui(appimage)
-            if len(records) != len(SCREENSHOTS):
-                raise CaptureError("Both three-dialog installation workflows must finish.")
-            if not (install_root / "example-app/payload/Example-App/example-app").is_file():
-                raise CaptureError("The example installation did not complete in the private directory.")
-            if not (launcher_root / "smarttar-example-app.desktop").is_file():
-                raise CaptureError("The example application launcher was not created.")
-            installed_appimage = install_root / "example-appimage/payload" / appimage.name
-            if not installed_appimage.is_file() or hashlib.sha256(installed_appimage.read_bytes()).hexdigest() != appimage_digest:
-                raise CaptureError("The synthetic AppImage header fixture was not copied correctly.")
-            if installed_appimage.stat().st_mode & 0o777 != 0o755:
-                raise CaptureError("The installed AppImage copy does not have executable permissions.")
-            if not (launcher_root / "smarttar-example-appimage.desktop").is_file():
-                raise CaptureError("The synthetic AppImage header fixture launcher was not created.")
-            if hashlib.sha256(appimage.read_bytes()).hexdigest() != appimage_digest or appimage.stat().st_mode & 0o777 != 0o644:
-                raise CaptureError("The synthetic AppImage header fixture source changed during installation.")
-            if manager.poll() is not None:
-                raise CaptureError("The isolated Openbox window manager exited before completion.")
+            os.killpg(process.pid, attempt)
+            process.wait(timeout=3)
+        except (subprocess.TimeoutExpired, ProcessLookupError):
+            continue
+
+
+def dialog_words(owner: str) -> list[str]:
+    """Read the options that KDialog was started with."""
+    try:
+        words = Path(f"/proc/{owner}/cmdline").read_bytes().decode("utf-8", "replace").split("\0")[:-1]
+    except OSError:
+        return []
+    return words if words and Path(words[0]).name == "kdialog" else []
+
+
+def plain(words: list[str]) -> str:
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", " ".join(words))).split())
+
+
+def visible_windows() -> list[tuple[str, str]]:
+    """List SmartTar windows with their process. X11 reuses window numbers, so both are needed."""
+    found = []
+    for window in command("xdotool", "search", "--onlyvisible", "--name", WINDOW_TITLE, check=False).split():
+        owner = command("xdotool", "getwindowpid", window, check=False).strip() if window.isdigit() else ""
+        if owner.isdigit():
+            found.append((window, owner))
+    return found
+
+
+def next_window(process: subprocess.Popen, text: str, earlier: set[tuple[str, str]]) -> tuple[tuple[str, str], list[str]]:
+    deadline = time.monotonic() + 25
+    seen = ""
+    while time.monotonic() < deadline:
+        for window in visible_windows():
+            words = dialog_words(window[1])
+            if window in earlier or not words or "--progressbar" in words:
+                continue
+            seen = plain(words)
+            if text in seen:
+                time.sleep(0.6)  # Let the window finish drawing.
+                return window, words
+            raise CaptureError(f"Expected a window with {text!r}, but SmartTar shows: {seen}")
+        if process.poll() is not None:
+            raise CaptureError(f"SmartTar ended with status {process.returncode} before the window {text!r}.")
+        time.sleep(0.1)
+    raise CaptureError(f"The window {text!r} did not appear. Last window: {seen or 'none'}")
+
+
+def press(window: tuple[str, str], words: list[str], button: str) -> None:
+    if button == "main":
+        keys = ["Return"]
+    elif button == "second":
+        keys = ["Tab", "Return"]
+    elif button == "cancel":
+        keys = ["Escape"]
+    else:
+        tags = words[words.index("--menu") + 2::2] if "--menu" in words else []
+        if button not in tags:
+            raise CaptureError(f"The menu has no entry {button!r}: {tags}")
+        keys = ["Home", *["Down"] * tags.index(button), "Return"]
+    command("xdotool", "windowactivate", "--sync", window[0], check=False)
+    command("xdotool", "key", "--clearmodifiers", "--delay", "80", *keys)
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if window not in visible_windows():
+            return
+        time.sleep(0.1)
+    raise CaptureError(f"A window stayed open after pressing {button!r}: {plain(words)}")
+
+
+def save_picture(window: str, path: Path) -> dict[str, object]:
+    command("xdotool", "mousemove", "1365", "859")  # A line under the mouse pointer would look selected.
+    time.sleep(0.3)
+    command("import", "-window", window, "-frame", str(path))
+    header = path.read_bytes()[:24]
+    if header[:8] != b"\x89PNG\r\n\x1a\n" or header[12:16] != b"IHDR":
+        raise CaptureError(f"The picture is not a PNG image: {path.name}")
+    width, height = struct.unpack(">II", header[16:24])
+    colors = command("identify", "-format", "%k", str(path)).strip()
+    if not 120 <= width <= 1300 or not 70 <= height <= 900 or not colors.isdigit() or int(colors) < 16:
+        raise CaptureError(f"The picture looks empty or has an unexpected size: {path.name}, {width} x {height}")
+    return {"file": path.name, "width": width, "height": height, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+
+
+def start_window_manager(log) -> tuple[subprocess.Popen, str]:
+    for words in WINDOW_MANAGERS:
+        if shutil.which(words[0]) is None:
+            continue
+        process = subprocess.Popen(words, stdout=log, stderr=log, start_new_session=True, env={**os.environ, "KWIN_COMPOSE": "N"})
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline and process.poll() is None:
+            count = command("xdotool", "get_num_desktops", check=False).strip()
+            if count.isdigit() and int(count) > 0:
+                return process, words[0]
+            time.sleep(0.2)
+        stop_process(process)
+    raise CaptureError("No window manager could be started. Install openbox or KWin.")
+
+
+def check_results(home: Path, downloads: dict[Path, str]) -> None:
+    apps = home / ".local/opt/smarttar"
+    menu = home / ".local/share/applications"
+    checks = {
+        "Sketchpad is installed": (apps / "sketchpad/smarttar.json").is_file() and (menu / "smarttar-sketchpad.desktop").is_file(),
+        "Sketchpad has its own icon": (apps / "sketchpad/icon.svg").is_file(),
+        "Notebook is gone from the menu": not (apps / "notebook").exists() and not (menu / "smarttar-notebook.desktop").exists(),
+        "Both old versions are in the Trash": len(list((home / ".local/share/Trash/files").glob("notebook*"))) == 2,
+        "The letters are unpacked": len(list((home / "Downloads/holiday-letters/letters").glob("*.txt"))) == 4,
+        "No hidden leftovers": not [path for path in apps.iterdir() if path.name.startswith(".")],
+        "The downloads did not change": all(hashlib.sha256(path.read_bytes()).hexdigest() == digest for path, digest in downloads.items()),
+    }
+    for name, passed in checks.items():
+        print(f"{'OK' if passed else 'FAILED'}: {name}", flush=True)
+    if not all(checks.values()):
+        raise CaptureError("The walk-through did not leave the expected files behind.")
+
+
+def capture_session(session: Path) -> None:
+    output = session / "screenshots"
+    output.mkdir()
+    home = session / "home"
+    downloads = make_downloads(home / "Downloads")
+    pictures = []
+    windows = 0
+    with (session / "manager.log").open("w", encoding="utf-8") as log:
+        manager, manager_name = start_window_manager(log)
+        try:
+            for path, steps in walk_through(home / "Downloads"):
+                words = [sys.executable, str(REPOSITORY / "smarttar.py"), *([str(path)] if path else [])]
+                process = subprocess.Popen(words, start_new_session=True)
+                earlier: set[tuple[str, str]] = set()
+                try:
+                    for step in steps:
+                        window, details = next_window(process, step.text, earlier)
+                        if step.picture:
+                            pictures.append({**save_picture(window[0], output / step.picture), "caption": step.caption})
+                        press(window, details, step.press)
+                        earlier.add(window)
+                        windows += 1
+                        print(f"OK: {step.text} -> {step.press}", flush=True)
+                    status = process.wait(timeout=20)
+                    if status:
+                        raise CaptureError(f"SmartTar ended with status {status}.")
+                finally:
+                    stop_process(process)
+            check_results(home, downloads)
         finally:
             stop_process(manager)
-
     details = {
         "capture_helper_version": VERSION,
-        "smarttar_version": smarttar.VERSION,
-        "captured_utc": datetime.now(timezone.utc).isoformat(),
-        "source_revision": os.environ.get("GITHUB_SHA"),
+        "smarttar_version": command(sys.executable, str(REPOSITORY / "smarttar.py"), "--version").strip(),
+        "captured_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "source_revision": os.environ.get("GITHUB_SHA") or command("git", "-C", str(REPOSITORY), "rev-parse", "HEAD", check=False).strip() or None,
         "operating_system": platform.freedesktop_os_release().get("PRETTY_NAME", "Linux"),
-        "display": "Dedicated Xvfb with Openbox and Qt Fusion style",
+        "kdialog": command("kdialog", "--version").strip(),
+        "window_manager": manager_name,
+        "windows_answered": windows,
         "provenance": PROVENANCE,
-        "fixture": "Synthetic Example-App.tar.gz containing a copy of /usr/bin/true, never executed",
-        "appimage_fixture": (
-            "Synthetic AppImage header fixture made from a copy of /usr/bin/true with an AI type 2 marker, "
-            "never executed. Not a complete publisher AppImage or a runtime compatibility test."
-        ),
-        "responses": "Supplied by the helper after each actual window was captured",
-        "native_cachyos_kde_desk_validation": False,
-        "screenshots": records,
+        "tested_on_a_real_cachyos_computer": False,
+        "screenshots": pictures,
     }
     (output / "capture.json").write_text(json.dumps(details, indent=2) + "\n", encoding="utf-8")
 
 
 def isolated_environment(session: Path) -> dict[str, str]:
-    environment = dict(os.environ)
-    for key in ("DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "SESSION_MANAGER", "QT_QPA_PLATFORMTHEME"):
-        environment.pop(key, None)
-    for key, directory in (
-        ("XDG_CONFIG_HOME", "config"), ("XDG_DATA_HOME", "data"),
-        ("XDG_CACHE_HOME", "cache"), ("XDG_RUNTIME_DIR", "runtime"),
-    ):
-        path = session / directory
-        path.mkdir(mode=0o700)
-        environment[key] = str(path)
+    keep = ("PATH", "GITHUB_SHA", "SSL_CERT_FILE")
+    environment = {key: os.environ[key] for key in keep if key in os.environ}
+    version = re.search(r"(\d+)\.(\d+)", command("kdialog", "--version", timeout=30) if os.environ.get("DISPLAY") else "")
+    for folder in ("home", "runtime", "tmp"):
+        (session / folder).mkdir(mode=0o700)
     environment.update({
-        "SMARTTAR_CAPTURE_SESSION": str(session),
+        "HOME": str(session / "home"),
+        "XDG_RUNTIME_DIR": str(session / "runtime"),
+        "TMPDIR": str(session / "tmp"),
+        "XDG_CURRENT_DESKTOP": "KDE",
+        "KDE_FULL_SESSION": "true",
+        "KDE_SESSION_VERSION": "5" if version and int(version[1]) < 24 else "6",
         "QT_QPA_PLATFORM": "xcb",
-        "QT_STYLE_OVERRIDE": "Fusion",
-        "XDG_CURRENT_DESKTOP": "OPENBOX",
+        "QT_LOGGING_RULES": "*=false",
+        "LIBGL_ALWAYS_SOFTWARE": "1",
+        "PYTHONDONTWRITEBYTECODE": "1",
         "LANG": "C.UTF-8",
         "LC_ALL": "C.UTF-8",
     })
@@ -356,63 +311,48 @@ def isolated_environment(session: Path) -> dict[str, str]:
 
 
 def capture(output: Path) -> None:
+    if os.geteuid() == 0:
+        raise CaptureError("Run this as a normal user. SmartTar refuses to show windows for root.")
     missing = [name for name in REQUIRED_TOOLS if shutil.which(name) is None]
     if missing:
-        raise CaptureError("Missing screenshot-only tools: " + ", ".join(missing))
+        raise CaptureError("Missing tools for the virtual desktop: " + ", ".join(missing))
     if output.exists() or output.is_symlink():
-        raise CaptureError("Choose a new output directory. Existing captures are not overwritten.")
-    with tempfile.TemporaryDirectory(prefix="smarttar-capture-") as temporary:
+        raise CaptureError("Choose a new output folder. Existing pictures are not overwritten.")
+    with tempfile.TemporaryDirectory(prefix="smarttar-windows-") as temporary:
         session = Path(temporary)
-        environment = isolated_environment(session)
-        invocation = [
-            "xvfb-run", "--auto-servernum", "--server-args=-screen 0 1440x1000x24 -nolisten tcp",
-            "dbus-run-session", "--", sys.executable, str(Path(__file__).resolve()), "--worker",
-        ]
-        process = subprocess.Popen(invocation, env=environment, start_new_session=True)
-        try:
-            if process.wait(timeout=60) != 0:
-                raise CaptureError("The isolated screenshot session failed. No captures were published.")
-        finally:
-            stop_process(process, group=True)
-        staged = session / "screenshots"
-        expected = [filename for _, filename, _, _ in SCREENSHOTS] + ["capture.json"]
-        if not all((staged / filename).is_file() for filename in expected):
-            raise CaptureError("The screenshot session did not produce every required file.")
+        with (session / "session.log").open("w+", encoding="utf-8", errors="replace") as log:
+            process = subprocess.Popen(
+                ["xvfb-run", "--auto-servernum", "--server-args=-screen 0 1366x860x24 -nolisten tcp",
+                 "dbus-run-session", "--", sys.executable, str(Path(__file__).resolve()), "--worker", str(session)],
+                env=isolated_environment(session), start_new_session=True, stderr=log,
+            )
+            try:
+                if process.wait(timeout=300) != 0:
+                    log.seek(0)
+                    print("".join(log.readlines()[-40:]), file=sys.stderr)
+                    raise CaptureError("The walk-through stopped early. No pictures were saved.")
+            finally:
+                stop_process(process)
         output.parent.mkdir(parents=True, exist_ok=True)
-        output.mkdir()
-        created = []
-        try:
-            for filename in expected:
-                destination = output / filename
-                with destination.open("xb") as target, (staged / filename).open("rb") as source:
-                    created.append(destination)
-                    shutil.copyfileobj(source, target)
-        except Exception:
-            for path in created:
-                path.unlink(missing_ok=True)
-            output.rmdir()
-            raise
-    print(f"Captured six real SmartTar dialogs in {output}")
-    print(PROVENANCE)
+        shutil.copytree(session / "screenshots", output)
+    print(f"Saved {len(list(output.glob('*.png')))} pictures in {output}")
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description="Walk through the real SmartTar windows and save pictures of them.")
     parser.add_argument("--version", action="version", version=VERSION)
-    parser.add_argument("--output", type=Path, default=Path("artifacts/screenshots"), help="New output directory")
-    parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--output", type=Path, default=Path("artifacts/screenshots"), help="new output folder")
+    parser.add_argument("--worker", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     try:
         if args.worker:
-            session_value = os.environ.get("SMARTTAR_CAPTURE_SESSION")
-            if not session_value:
-                raise CaptureError("The internal worker must be started by the isolated capture launcher.")
-            session = Path(session_value)
-            capture_session(session, session / "screenshots")
+            if not os.environ.get("DISPLAY") or not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+                raise CaptureError("The virtual desktop is not available.")
+            capture_session(args.worker)
         else:
             capture(args.output.expanduser().resolve())
     except (CaptureError, OSError, ValueError, subprocess.SubprocessError) as exc:
-        print(f"Screenshot capture failed: {exc}", file=sys.stderr)
+        print(f"Window check failed: {exc}", file=sys.stderr)
         return 1
     return 0
 

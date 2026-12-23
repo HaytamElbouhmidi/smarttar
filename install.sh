@@ -1,73 +1,149 @@
 #!/usr/bin/env bash
-# SmartTar v0.4.1 package setup and optional manual installation
+# SmartTar v1.0.0 setup for CachyOS and Arch Linux, with an optional manual installation
+#
+# Paste this line into Konsole to set up SmartTar:
+#   curl -fsSL https://raw.githubusercontent.com/HaytamElbouhmidi/smarttar/main/install.sh | bash
 set -euo pipefail
 
-if [[ "$EUID" -eq 0 || -n "${SUDO_USER:-}" || -n "${SUDO_UID:-}" ]]
-then
-    printf 'Run this installer as your normal desktop user, without sudo.\n' >&2
-    exit 1
-fi
-
-script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-data_dir="${XDG_DATA_HOME:-$HOME/.local/share}/smarttar"
+script_file="${BASH_SOURCE[0]:-}"
+source_url="${SMARTTAR_SOURCE_URL:-https://github.com/HaytamElbouhmidi/smarttar/archive/refs/heads/main.tar.gz}"
 system_program='/usr/lib/smarttar/smarttar.py'
 system_command='/usr/bin/smarttar'
+os_release='/etc/os-release'
 
-if [[ "$#" -gt 1 || ( "$#" -eq 1 && "$1" != '--manual' ) ]]
-then
-    printf 'Usage: bash install.sh [--manual]\n' >&2
+stop() {
+    printf '\n' >&2
+    printf '%s\n' "$@" >&2
     exit 1
-fi
+}
 
-if [[ "$#" -eq 0 ]]
-then
-    helper="$script_dir/tools/configure_repository.py"
-    public_key="$script_dir/packaging/keys/smarttar.asc"
-    if [[ ! -f "$helper" || ! -f "$public_key" ]]
+install_hint() {
+    if command -v pacman >/dev/null 2>&1
     then
-        printf 'The signed repository setup files are missing. Download and extract the complete SmartTar package.\n' >&2
-        exit 1
+        printf 'Install it with: sudo pacman -S --needed python kdialog xdg-utils'
+    elif command -v apt >/dev/null 2>&1
+    then
+        printf 'Install it with: sudo apt install python3 kdialog xdg-utils'
+    elif command -v dnf >/dev/null 2>&1
+    then
+        printf 'Install it with: sudo dnf install python3 kdialog xdg-utils'
+    else
+        printf 'Install python3, kdialog and xdg-utils with your software manager first.'
     fi
+}
+
+# Get the other setup files when only this script is here, then continue from there.
+download_and_continue() {
+    local tool folder status=0
+    if [[ -n "${SMARTTAR_DOWNLOADED:-}" ]]
+    then
+        stop 'The signed repository setup files are missing. Try again later, or download the complete SmartTar ZIP file.'
+    fi
+    for tool in curl tar mktemp
+    do
+        command -v "$tool" >/dev/null 2>&1 || stop "This setup needs the program $tool. Install it with your software manager first."
+    done
+    printf 'Downloading SmartTar...\n'
+    folder="$(mktemp -d "${TMPDIR:-/tmp}/smarttar-setup.XXXXXXXX")"
+    # shellcheck disable=SC2064
+    trap "rm -rf -- '$folder'" EXIT
+    if ! curl -fsSL "$source_url" -o "$folder/smarttar.tar.gz" || ! tar -xzf "$folder/smarttar.tar.gz" -C "$folder" --strip-components=1
+    then
+        stop 'SmartTar could not be downloaded. Check your internet connection and try again.'
+    fi
+    # Questions need the keyboard, not the pipe that this script may be coming from.
+    if [[ -t 0 ]]
+    then
+        SMARTTAR_DOWNLOADED=1 bash "$folder/install.sh" "$@" || status=$?
+    elif { : < /dev/tty; } 2>/dev/null
+    then
+        SMARTTAR_DOWNLOADED=1 bash "$folder/install.sh" "$@" < /dev/tty || status=$?
+    else
+        SMARTTAR_DOWNLOADED=1 bash "$folder/install.sh" "$@" < /dev/null || status=$?
+    fi
+    exit "$status"
+}
+
+install_package() {
+    local helper="$script_dir/tools/configure_repository.py" public_key="$script_dir/packaging/keys/smarttar.asc"
     if [[ ! -x /usr/bin/python3 ]] || ! command -v sudo >/dev/null 2>&1
     then
-        printf 'Python and sudo are required for the one-time system package setup.\n' >&2
-        exit 1
+        stop 'Python and sudo are required for the one-time system package setup.'
     fi
-    printf 'Setting up signed SmartTar updates. The system setup will ask for your password.\n'
+    printf 'SmartTar will be added to your normal system updates. You will be asked for three things:\n'
+    printf '  1. Your password. It stays invisible while you type. Press Enter when you are done.\n'
+    printf '  2. Whether you trust the SmartTar update source. Type y and press Enter.\n'
+    printf '  3. Whether to install the listed updates. Type y and press Enter.\n\n'
     sudo /usr/bin/python3 "$helper" --key "$public_key"
     if [[ ! -f "$system_program" || ! -x "$system_command" ]]
     then
-        printf 'The SmartTar system package is not available. Existing user settings were not changed.\n' >&2
-        exit 1
+        stop 'The SmartTar system package is not available. Existing user settings were not changed.'
     fi
     "$system_command" --migrate
-    printf '\nSmartTar is ready. Update it with your normal system updates.\n'
-    exit 0
-fi
+    printf '\nSmartTar is ready. You find it in your app menu.\n'
+    printf 'Double-click a downloaded app to install it, or right-click it and choose Install with SmartTar.\n'
+    printf 'New versions of SmartTar arrive with your normal system updates.\n'
+}
 
-if [[ -e "$system_program" || -L "$system_program" || -e "$system_command" || -L "$system_command" ]]
-then
-    printf 'SmartTar already has a system package. Manual installation would hide its updates.\n' >&2
-    printf 'Run bash install.sh without --manual to finish package setup.\n' >&2
-    exit 1
-fi
-
-for required in python3 kdialog xdg-mime
-do
-    if ! command -v "$required" >/dev/null 2>&1
+install_manually() {
+    local required
+    if [[ -e "$system_program" || -L "$system_program" || -e "$system_command" || -L "$system_command" ]]
     then
-        printf 'Missing dependency: %s\n' "$required" >&2
-        printf 'Install it with: sudo pacman -S python kdialog xdg-utils\n' >&2
-        exit 1
+        stop 'SmartTar already has a system package. Manual installation would hide its updates.' \
+            'Run bash install.sh without --manual to finish package setup.'
     fi
-done
+    for required in python3 kdialog xdg-mime
+    do
+        command -v "$required" >/dev/null 2>&1 || stop "Missing dependency: $required" "$(install_hint)"
+    done
+    mkdir -p "$data_dir"
+    install -m 755 "$script_dir/smarttar.py" "$data_dir/smarttar.py"
+    python3 "$data_dir/smarttar.py" --setup
+    printf '\nSmartTar v1.0.0 is installed for your account. You find it in your app menu.\n'
+    printf 'Double-click a downloaded app to install it, or right-click it and choose Install with SmartTar.\n'
+    printf 'This manual installation does not update itself. Run this setup again to get a new version.\n'
+    printf 'If something does not work, check it with: python3 "%s/smarttar.py" --doctor\n' "$data_dir"
+}
 
-mkdir -p "$data_dir"
-install -m 755 "$script_dir/smarttar.py" "$data_dir/smarttar.py"
-python3 "$data_dir/smarttar.py" --setup
+main() {
+    if [[ "$EUID" -eq 0 || -n "${SUDO_USER:-}" || -n "${SUDO_UID:-}" ]]
+    then
+        stop 'Run this installer as your normal desktop user, without sudo.'
+    fi
+    if [[ "$#" -gt 1 || ( "$#" -eq 1 && "$1" != '--manual' ) ]]
+    then
+        stop 'Usage: bash install.sh [--manual]'
+    fi
+    data_dir="${XDG_DATA_HOME:-$HOME/.local/share}/smarttar"
+    script_dir=''
+    if [[ -f "$script_file" ]]
+    then
+        script_dir="$(cd -- "$(dirname -- "$script_file")" && pwd)"
+    fi
+    if [[ "$#" -eq 0 ]]
+    then
+        if grep -Eqs '^ID="?steamos"?$' "$os_release"
+        then
+            printf 'SteamOS does not keep changes to its system files, so SmartTar is installed for your account only.\n'
+            set -- --manual
+        elif ! command -v pacman >/dev/null 2>&1
+        then
+            stop 'This setup is for CachyOS, Arch Linux and similar systems.' \
+                'On another system with KDE Plasma, SmartTar can be installed for your account only:' \
+                'curl -fsSL https://raw.githubusercontent.com/HaytamElbouhmidi/smarttar/main/install.sh | bash -s -- --manual'
+        fi
+    fi
+    if [[ -z "$script_dir" || ! -f "$script_dir/smarttar.py" || ! -f "$script_dir/tools/configure_repository.py" || ! -f "$script_dir/packaging/keys/smarttar.asc" ]]
+    then
+        download_and_continue "$@"
+    fi
+    if [[ "$#" -eq 0 ]]
+    then
+        install_package
+    else
+        install_manually
+    fi
+}
 
-printf '\nSmartTar v0.4.1 installed manually for the current user.\n'
-printf 'This manual installation does not receive package-manager updates.\n'
-printf 'Open .tar.gz, .tgz, or .AppImage downloads with SmartTar in Dolphin.\n'
-printf 'For AppImages, use right-click > Open With > SmartTar if double-click runs the app directly.\n'
-printf 'Check this session with: python3 "%s/smarttar.py" --doctor\n' "$data_dir"
+# Bash reads the script up to this line first, so an interrupted download never runs half of it.
+main "$@"

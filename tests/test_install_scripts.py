@@ -1,4 +1,4 @@
-"""SmartTar v0.4.1 manual installation script integration checks."""
+"""SmartTar v1.0.0 setup script checks, including the one-line setup."""
 
 import os
 import shutil
@@ -73,7 +73,121 @@ class InstallScriptTests(unittest.TestCase):
         self.stub("xdg-mime", "#!/bin/sh\nprintf 'fixture resolver failure\\n' >&2\nexit 1\n")
         installed = self.run_script("install.sh")
         self.assertEqual(installed.returncode, 2, installed.stdout + installed.stderr)
-        self.assertNotIn("installed for the current user", installed.stdout)
+        self.assertNotIn("is installed for your account", installed.stdout)
+
+
+@unittest.skipUnless(all(shutil.which(tool) for tool in ("bash", "tar", "curl")) and os.geteuid() != 0, "Requires bash, tar, curl and a normal account")
+class OneLineSetupTests(unittest.TestCase):
+    """The setup script is read from a pipe here, exactly as with the short setup line."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="smarttar-one-line-")
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.bin, self.data, self.log = self.root / "bin", self.root / "data", self.root / "calls.log"
+        (self.root / "tmp").mkdir()
+        self.bin.mkdir()
+        source = self.root / "smarttar-main"
+        for name in ("install.sh", "smarttar.py", "tools/configure_repository.py", "packaging/keys/smarttar.asc"):
+            (source / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(PROJECT / name, source / name)
+        self.system = self.root / "system"
+        for name in ("lib/smarttar", "bin"):
+            (self.system / name).mkdir(parents=True)
+        script = (PROJECT / "install.sh").read_text()
+        script = script.replace("/usr/lib/smarttar/smarttar.py", str(self.system / "lib/smarttar/smarttar.py")).replace("/usr/bin/smarttar'", str(self.system / "bin/smarttar") + "'")
+        self.script = script.replace("/etc/os-release", str(self.root / "os-release"))
+        (source / "install.sh").write_text(self.script)
+        self.archive = self.root / "main.tar.gz"
+        subprocess.run(["tar", "-czf", str(self.archive), "-C", str(self.root), "smarttar-main"], check=True)
+        (self.root / "os-release").write_text("ID=cachyos\n")
+        for tool in ("bash", "tar", "curl", "mktemp", "rm", "mkdir", "install", "dirname", "grep", "python3", "cat", "gzip", "chmod"):
+            (self.bin / tool).symlink_to(shutil.which(tool))
+        self.stub("kdialog", "exit 0")
+        self.stub("xdg-mime", "printf 'smarttar-handler.desktop\\n'")
+        self.stub("pacman", "exit 0")
+        self.stub("sudo", f"printf 'sudo %s\\n' \"$2\" >> '{self.log}'\nprintf x > '{self.system}/lib/smarttar/smarttar.py'")
+        (self.system / "bin/smarttar").write_text(f"#!/bin/sh\nprintf 'smarttar %s\\n' \"$1\" >> '{self.log}'\n")
+        (self.system / "bin/smarttar").chmod(0o755)
+        self.env = {
+            "PATH": str(self.bin), "HOME": str(self.root / "home"), "XDG_DATA_HOME": str(self.data), "XDG_CONFIG_HOME": str(self.root / "config"),
+            "TMPDIR": str(self.root / "tmp"), "SMARTTAR_SOURCE_URL": self.archive.as_uri(), "XDG_CURRENT_DESKTOP": "KDE", "DISPLAY": ":none",
+        }
+
+    def stub(self, name, body):
+        path = self.bin / name
+        path.write_text("#!/bin/sh\n" + body + "\n")
+        path.chmod(0o755)
+
+    def pipe(self, *arguments, script=None):
+        extra = ["-s", "--", *arguments] if arguments else []
+        result = subprocess.run([str(self.bin / "bash"), *extra], input=script or self.script, env=self.env, capture_output=True, text=True, timeout=30, start_new_session=True)
+        self.assertEqual(list((self.root / "tmp").iterdir()), [], "Temporary setup files must be removed")
+        return result
+
+    def calls(self):
+        return self.log.read_text().splitlines() if self.log.exists() else []
+
+    def test_one_line_sets_up_the_signed_package(self):
+        result = self.pipe()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual([line.split("/")[-1] for line in self.calls()], ["configure_repository.py", "smarttar --migrate"])
+        self.assertIn("SmartTar is ready. You find it in your app menu.", result.stdout)
+
+    def test_failed_step_is_passed_on(self):
+        self.stub("sudo", "exit 27")
+        result = self.pipe()
+        self.assertEqual(result.returncode, 27)
+        self.assertNotIn("SmartTar is ready", result.stdout)
+
+    def test_interrupted_script_does_nothing(self):
+        for size in (len(self.script) - 12, len(self.script) // 2):
+            result = self.pipe(script=self.script[:size])
+            self.assertEqual((self.calls(), result.stdout), ([], ""))
+
+    def test_failed_download_is_explained(self):
+        self.env["SMARTTAR_SOURCE_URL"] = (self.root / "missing.tar.gz").as_uri()
+        result = self.pipe()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Check your internet connection", result.stderr)
+        self.assertEqual(self.calls(), [])
+
+    def test_download_without_the_setup_files_stops_instead_of_repeating(self):
+        source = self.root / "smarttar-main"
+        (source / "packaging/keys/smarttar.asc").unlink()
+        subprocess.run(["tar", "-czf", str(self.archive), "-C", str(self.root), "smarttar-main"], check=True)
+        result = self.pipe()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("setup files are missing", result.stderr)
+        self.assertEqual(self.calls(), [])
+
+    def test_steam_deck_gets_an_installation_for_one_account(self):
+        (self.root / "os-release").write_text("NAME=SteamOS\nID=steamos\nID_LIKE=arch\n")
+        (self.system / "bin/smarttar").unlink()
+        result = self.pipe()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("installed for your account only", result.stdout)
+        self.assertEqual((self.data / "smarttar/smarttar.py").read_bytes(), (PROJECT / "smarttar.py").read_bytes())
+        self.assertEqual(self.calls(), [])
+
+    def test_other_systems_are_told_about_the_manual_installation(self):
+        (self.bin / "pacman").unlink()
+        (self.system / "bin/smarttar").unlink()
+        result = self.pipe()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("bash -s -- --manual", result.stderr)
+        self.assertEqual((self.calls(), self.data.exists()), ([], False))
+        result = self.pipe("--manual")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue((self.data / "applications/smarttar-handler.desktop").is_file())
+        (self.bin / "kdialog").unlink()
+        result = self.pipe("--manual")
+        self.assertIn("Missing dependency: kdialog", result.stderr)
+
+    def test_setup_line_in_the_guides_matches_the_script(self):
+        line = "curl -fsSL https://raw.githubusercontent.com/HaytamElbouhmidi/smarttar/main/install.sh | bash"
+        for name in ("install.sh", "README.md"):
+            self.assertTrue(line in (PROJECT / name).read_text(), f"The setup line is missing in {name}")
 
 
 if __name__ == "__main__":

@@ -1,23 +1,27 @@
-SmartTar v0.4.1
+SmartTar v1.0.0
 
-Use SmartTar to install supported Linux app downloads and add menu shortcuts.
+SmartTar installs downloaded Linux apps with a few clicks and adds them to your
+app menu. It opens .AppImage, .tar.gz, .tar.xz, .zip, .deb, .rpm, .flatpakref,
+.jar and many more downloads, and explains the ones that do not work on Linux.
 
-After installing the package, run smarttar --migrate as your normal desktop user
-to move an earlier user installation to this package. For a new installation,
-run smarttar --setup to select SmartTar as your download handler.
+Start SmartTar from your app menu once. It asks whether double-clicked
+downloads should open with SmartTar. You can also right-click a download in
+Dolphin and choose Install with SmartTar.
 
-Open .tar.gz, .tgz, or .AppImage downloads with SmartTar. For executable
-AppImages, right-click and choose Open With SmartTar if double-click runs the
-download directly.
+Open SmartTar from the app menu to see, open and remove the apps that you
+installed with it. Removed apps go to the Trash.
+
+If you used a manual installation of SmartTar before, run smarttar --migrate
+as your normal desktop user to switch to this package.
 
 When the signed SmartTar repository is configured, normal system updates also
 update SmartTar. A package file installed on its own does not add that source.
-The programs installed through SmartTar have their own separate update needs.
+The apps installed through SmartTar have their own separate update needs.
 If system updates fail, resolve the package manager's reported problem before
 retrying. Never disable signature verification or force a partial upgrade.
 
 Before removing the SmartTar package, run smarttar --restore-association as
 your normal desktop user. Then remove the package with your software manager.
-Programs previously installed through SmartTar are kept.
+Apps installed through SmartTar are kept and still open from the app menu.
 
 Report a problem: https://github.com/HaytamElbouhmidi/smarttar/issues

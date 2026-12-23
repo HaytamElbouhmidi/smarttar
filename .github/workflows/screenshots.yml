@@ -1,36 +1,44 @@
-# SmartTar v0.4.0 real KDialog screenshots in an isolated test desktop
-name: SmartTar screenshots
+# SmartTar v1.0.0 walk-through of the real windows on Arch Linux with the current KDialog
+name: SmartTar windows
 
 on:
   push:
+    branches-ignore:
+      - packages
     paths:
+      - 'smarttar.py'
+      - 'tests/samples.py'
+      - 'tests/fixtures/**'
       - 'tools/capture_screenshots.py'
       - '.github/workflows/screenshots.yml'
-      - 'smarttar.py'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  capture:
+  windows:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
+    container: archlinux:base-devel
     steps:
+      - name: Install a virtual KDE desktop in the disposable Arch container
+        run: pacman -Syu --noconfirm --needed python kdialog xdg-utils git dbus xorg-server-xvfb xorg-xauth xdotool imagemagick openbox ttf-dejavu breeze breeze-icons plasma-integration
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Install screenshot-only desktop tools
+      - name: Prepare a normal account
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends python3 kdialog xvfb openbox imagemagick xdotool dbus-x11 xauth fonts-dejavu-core
-      - name: Capture actual SmartTar dialogs
-        run: python3 tools/capture_screenshots.py --output artifacts/screenshots
-      - name: Upload six PNG screenshots and capture provenance
+          useradd --create-home smarttar-test
+          cp -r . /tmp/smarttar-windows-source
+          chown -R smarttar-test:smarttar-test /tmp/smarttar-windows-source
+      - name: Install, update, open and remove example apps with real windows
+        run: runuser -u smarttar-test -- python3 /tmp/smarttar-windows-source/tools/capture_screenshots.py --output /tmp/smarttar-windows-source/artifacts/screenshots
+      - name: Save the pictures and their record
         uses: actions/upload-artifact@v7
         with:
-          name: smarttar-dialog-screenshots
-          path: artifacts/screenshots/
+          name: smarttar-window-pictures
+          path: /tmp/smarttar-windows-source/artifacts/screenshots/
           if-no-files-found: error
           compression-level: 0
           retention-days: 30

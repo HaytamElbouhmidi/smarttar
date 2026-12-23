@@ -1,4 +1,4 @@
-# SmartTar v0.4.1 validation workflow
+# SmartTar v1.0.0 validation workflow
 name: SmartTar tests
 
 on:
@@ -28,9 +28,11 @@ jobs:
       - name: Install test-only system tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y xdg-utils gcc desktop-file-utils
-      - name: Verify shell syntax
-        run: bash -n install.sh uninstall.sh
+          sudo apt-get install -y xdg-utils gcc desktop-file-utils libarchive-tools zstd shellcheck
+      - name: Check the shell scripts
+        run: |
+          bash -n install.sh uninstall.sh tools/*.sh packaging/arch/smarttar
+          shellcheck install.sh uninstall.sh
       - name: Run unit and integration tests
         env:
           SMARTTAR_RUN_LARGE_TESTS: ${{ matrix.python-version == '3.12' && '1' || '0' }}

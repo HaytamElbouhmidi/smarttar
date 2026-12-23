@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SmartTar v0.4.1 disposable-container verification of the published update channel
+# SmartTar v1.0.0 disposable-container verification of the published update channel
 set -euo pipefail
 
 if [[ $(id -u) -ne 0 || "${SMARTTAR_DISPOSABLE_CONTAINER:-}" != 1 ]]
@@ -12,9 +12,9 @@ then
     printf 'A disposable container marker was not found.\n' >&2
     exit 2
 fi
-if [[ $# -ne 0 || "${SMARTTAR_EXPECTED_VERSION:-}" != 0.4.1 ]]
+if [[ $# -ne 0 || "${SMARTTAR_EXPECTED_VERSION:-}" != 1.0.0 ]]
 then
-    printf 'This test requires the validated v0.4.1 release and no arguments.\n' >&2
+    printf 'This test requires the validated v1.0.0 release and no arguments.\n' >&2
     exit 2
 fi
 if pacman -Q smarttar >/dev/null 2>&1
@@ -40,7 +40,7 @@ fi
 # Each answer is sent only after its own prompt in the disposable test container.
 /usr/bin/python3 "$script_dir/confirm_repository_test.py" "$script_dir/configure_repository.py" "$public_key"
 test "$(pacman -Q smarttar)" = "smarttar ${SMARTTAR_EXPECTED_VERSION}-1"
-for dependency in python kdialog xdg-utils
+for dependency in python kdialog xdg-utils libarchive hicolor-icon-theme
 do
     pacman -Q "$dependency" >/dev/null
 done
@@ -144,7 +144,7 @@ record = {
     "repository": "https://raw.githubusercontent.com/HaytamElbouhmidi/smarttar/packages/any",
     "production_signing_fingerprint": "89EFC028E6A2EF984615453D47B7FD7E5F99031F",
     "bootstrap_helper_used": True,
-    "real_dependency_packages_present": ["python", "kdialog", "xdg-utils"],
+    "real_dependency_packages_present": ["python", "kdialog", "xdg-utils", "libarchive", "hicolor-icon-theme"],
     "clean_install_from_public_https_repository": True,
     "signed_database_and_package_required": True,
     "normal_user_migration_and_repeat_migration_passed": True,

@@ -1,4 +1,4 @@
-"""SmartTar v0.4.1 package migration and installation-mode checks."""
+"""SmartTar v1.0.0 package migration and installation-mode checks."""
 
 from contextlib import redirect_stderr, redirect_stdout
 import io
@@ -16,6 +16,7 @@ import smarttar
 
 
 PROJECT = Path(__file__).resolve().parents[1]
+OLD_TYPES = (smarttar.MIME_TYPE, *smarttar.APPIMAGE_MIME_TYPES)  # What SmartTar 0.3.0 to 0.4.1 handled
 
 
 class SystemInstallTests(unittest.TestCase):
@@ -33,10 +34,10 @@ class SystemInstallTests(unittest.TestCase):
         self.system_desktop = self.root / "system/share/applications" / smarttar.DESKTOP_ID
         for path in (self.data, self.config, self.system_script.parent, self.system_command.parent):
             path.mkdir(parents=True, exist_ok=True)
-        self.system_script.write_text("# SmartTar v0.4.1 package fixture\n")
+        self.system_script.write_text("# SmartTar v1.0.0 package fixture\n")
         self.system_command.write_text("#!/bin/sh\nexit 0\n")
         self.system_command.chmod(0o755)
-        smarttar.write_desktop_file(self.system_desktop, "SmartTar", f"{self.system_command} %f", hidden=True)
+        smarttar.write_desktop_file(self.system_desktop, "SmartTar", f"{self.system_command} %f", handler=True)
         self.start_patch(patch.object(smarttar, "SYSTEM_SCRIPT", self.system_script))
         self.start_patch(patch.object(smarttar, "SYSTEM_COMMAND", self.system_command))
         self.start_patch(patch.object(smarttar, "SYSTEM_DESKTOP", self.system_desktop))
@@ -65,7 +66,7 @@ class SystemInstallTests(unittest.TestCase):
                     result = line.partition("=")[2].strip().split(";")[0]
                     break
             return subprocess.CompletedProcess(args, 0, result + "\n", "")
-        if args[0] == "kbuildsycoca6":
+        if args[0] in ("kbuildsycoca6", "update-desktop-database"):
             return subprocess.CompletedProcess(args, 0, "", "")
         raise AssertionError(f"Unexpected command: {args!r}")
 
@@ -74,11 +75,11 @@ class SystemInstallTests(unittest.TestCase):
         self.legacy.write_bytes(b"#!/usr/bin/env python3\n# SmartTar v0.3.0 legacy fixture\n")
         self.legacy.chmod(0o755)
         smarttar.write_desktop_file(
-            self.handler, "SmartTar", f"python3 {smarttar.desktop_quote(str(self.legacy))} %f", hidden=True,
+            self.handler, "SmartTar", f"python3 {smarttar.desktop_quote(str(self.legacy))} %f", handler=True,
         )
         previous = "[Default Applications]\ntext/plain=editor.desktop;\n"
         records = {}
-        for mime_type in smarttar.MIME_TYPES:
+        for mime_type in OLD_TYPES:
             records[mime_type] = {
                 "previous_default": "previous-handler.desktop",
                 "overrides": {"mimeapps.list": {
@@ -142,7 +143,9 @@ class SystemInstallTests(unittest.TestCase):
         expected = preferences.read_bytes()
         self.migrate()
         self.assertEqual(preferences.read_bytes(), expected)
-        self.assertEqual(self.commands.call_args_list, [unittest.mock.call("kbuildsycoca6", "--noincremental")])
+        self.assertEqual(self.commands.call_args_list, [
+            unittest.mock.call("update-desktop-database", "-q", str(self.data / "applications")), unittest.mock.call("kbuildsycoca6", "--noincremental"),
+        ])
 
     def test_repeat_migration_does_not_create_another_backup(self):
         self.make_legacy()
@@ -339,7 +342,7 @@ class SystemInstallTests(unittest.TestCase):
         self.make_legacy()
         self.migrate()
         smarttar.restore_association()
-        for mime_type in smarttar.MIME_TYPES:
+        for mime_type in OLD_TYPES:
             self.assertEqual(
                 smarttar.default_line(self.config / "mimeapps.list", mime_type),
                 f"{mime_type}=previous-handler.desktop;\n",
@@ -387,7 +390,8 @@ class SystemInstallTests(unittest.TestCase):
         with redirect_stdout(output):
             result = smarttar.doctor()
         self.assertEqual(result, 0, output.getvalue())
-        self.assertIn("AppImage launch compatibility: not verified", output.getvalue())
+        self.assertIn("App launch compatibility: not verified", output.getvalue())
+        self.assertIn("SmartTar can open more kinds of downloads now", output.getvalue())
 
 
 class DesktopUserGuardTests(unittest.TestCase):
@@ -450,8 +454,9 @@ class PackageShellFlowTests(unittest.TestCase):
         self.system_command = self.root / "system/bin/smarttar"
         for path in (self.project / "tools", self.project / "packaging/keys", self.bin, self.data, self.system_script.parent, self.system_command.parent):
             path.mkdir(parents=True, exist_ok=True)
-        (self.project / "tools/configure_repository.py").write_text("# SmartTar v0.4.1 helper fixture, not executed\n")
+        (self.project / "tools/configure_repository.py").write_text("# SmartTar v1.0.0 helper fixture, not executed\n")
         (self.project / "packaging/keys/smarttar.asc").write_text("Public-key fixture, not imported.\n")
+        (self.project / "smarttar.py").write_text("# SmartTar v1.0.0 program fixture, not executed\n")
         for filename in ("install.sh", "uninstall.sh"):
             source = (PROJECT / filename).read_text()
             source = source.replace("/usr/lib/smarttar/smarttar.py", str(self.system_script))
@@ -465,8 +470,9 @@ class PackageShellFlowTests(unittest.TestCase):
             "XDG_CONFIG_HOME": str(self.root / "config"),
             "PATH": str(self.bin) + os.pathsep + self.environment.get("PATH", ""),
         })
+        self.stub(self.bin / "pacman", "exit 0\n")
         self.stub(self.bin / "sudo", f"printf 'helper\\n' >> '{self.log}'\nprintf '%s\\n' \"$@\" >> '{self.log}'\nexit 0\n")
-        self.system_script.write_text("# SmartTar v0.4.1 package fixture\n")
+        self.system_script.write_text("# SmartTar v1.0.0 package fixture\n")
         self.stub(self.system_command, f"printf 'command %s\\n' \"$@\" >> '{self.log}'\nexit 0\n")
         self.sentinel = self.data / "keep-existing-app"
         self.sentinel.write_bytes(b"Keep existing applications and user settings.\n")

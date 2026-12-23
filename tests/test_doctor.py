@@ -1,4 +1,4 @@
-"""SmartTar read-only diagnostic tests v0.3.0."""
+"""SmartTar v1.0.0 read-only diagnostic checks."""
 
 from contextlib import redirect_stdout
 import io
@@ -27,10 +27,11 @@ class DoctorTests(unittest.TestCase):
             self.handler,
             "SmartTar",
             f"python3 {smarttar.desktop_quote(str(self.script))} %f",
-            hidden=True,
+            handler=True,
         )
         self.environment = {
             "XDG_DATA_HOME": str(self.data),
+            "XDG_CONFIG_HOME": str(self.root / "config"),
             "XDG_CURRENT_DESKTOP": "KDE:DEsk",
             "DISPLAY": ":test-display",
             "WAYLAND_DISPLAY": "",

@@ -1,4 +1,4 @@
-# SmartTar v0.4.1 trusted-release package publication
+# SmartTar v1.0.0 trusted-release package publication
 name: Publish SmartTar packages
 
 on:
@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Existing stable release tag, for example v0.4.1'
+        description: 'Existing stable release tag, for example v1.0.0'
         type: string
         required: true
 
@@ -56,7 +56,7 @@ jobs:
         run: |
           useradd --create-home smarttar-build
           install -d -o smarttar-build -g smarttar-build /tmp/smarttar-package-output /tmp/smarttar-build-source
-          for source_file in smarttar.py LICENSE tools/build_package.sh packaging/arch/PKGBUILD.in packaging/arch/smarttar packaging/arch/smarttar-handler.desktop packaging/arch/README.install
+          for source_file in smarttar.py LICENSE tools/build_package.sh packaging/arch/PKGBUILD.in packaging/arch/smarttar packaging/arch/smarttar-handler.desktop packaging/arch/smarttar-right-click.desktop packaging/arch/smarttar.svg packaging/arch/README.install
           do
             install -Dm644 "release/$source_file" "/tmp/smarttar-build-source/$source_file"
           done

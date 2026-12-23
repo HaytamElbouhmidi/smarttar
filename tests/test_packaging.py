@@ -1,4 +1,4 @@
-"""SmartTar v0.4.1 checked-source package preparation tests."""
+"""SmartTar v1.0.0 checked-source package preparation tests."""
 
 import ast
 import hashlib
@@ -12,10 +12,12 @@ import tarfile
 import tempfile
 import unittest
 
+import smarttar
+
 
 PROJECT = Path(__file__).resolve().parents[1]
-VERSION = "0.4.1"
-EXPECTED_FILES = {"LICENSE", "README.install", "smarttar", "smarttar-handler.desktop", "smarttar.py"}
+VERSION = "1.0.0"
+EXPECTED_FILES = {"LICENSE", "README.install", "smarttar", "smarttar-handler.desktop", "smarttar-right-click.desktop", "smarttar.py", "smarttar.svg"}
 
 
 @unittest.skipUnless(shutil.which("bash") and shutil.which("tar"), "Requires bash and tar")
@@ -40,6 +42,7 @@ class PackagePreparationTests(unittest.TestCase):
         for relative in (
             "smarttar.py", "LICENSE", "tools/build_package.sh", "packaging/arch/PKGBUILD.in",
             "packaging/arch/smarttar", "packaging/arch/smarttar-handler.desktop", "packaging/arch/README.install",
+            "packaging/arch/smarttar-right-click.desktop", "packaging/arch/smarttar.svg",
         ):
             destination = source / relative
             destination.parent.mkdir(parents=True, exist_ok=True)
@@ -91,7 +94,7 @@ class PackagePreparationTests(unittest.TestCase):
     def test_version_mismatch_stops_package_preparation(self):
         source = self.copy_inputs()
         program = source / "smarttar.py"
-        program.write_text(program.read_text().replace('VERSION = "0.4.1"', 'VERSION = "0.3.0"', 1))
+        program.write_text(program.read_text().replace('VERSION = "1.0.0"', 'VERSION = "0.3.0"', 1))
         result = self.prepare(self.root / "output", project=source)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("version does not match", result.stderr)
@@ -115,22 +118,29 @@ class PackagePreparationTests(unittest.TestCase):
         self.assertIn('exec /usr/bin/python3 /usr/lib/smarttar/smarttar.py "$@"', launcher)
         desktop = (PROJECT / "packaging/arch/smarttar-handler.desktop").read_text()
         self.assertIn("Exec=/usr/bin/smarttar %f\n", desktop)
-        self.assertIn("NoDisplay=true\n", desktop)
+        self.assertNotIn("NoDisplay", desktop, "People find SmartTar in the app menu")
         self.assertNotIn("sudo", launcher)
         self.assertNotIn("--setup", launcher)
-        types = re.search(r"^MimeType=(.+)$", desktop, re.MULTILINE).group(1).split(";")
-        self.assertEqual(set(filter(None, types)), {
-            "application/x-compressed-tar", "application/vnd.appimage",
-            "application/x-iso9660-appimage", "application/x-appimage",
-        })
+        self.assertEqual(desktop, "\n".join(smarttar.handler_fields("/usr/bin/smarttar %f")) + "\n")
+        self.assertIn(f"Icon={smarttar.ICON_NAME}\n", desktop)
         if shutil.which("desktop-file-validate"):
             result = subprocess.run(["desktop-file-validate", str(PROJECT / "packaging/arch/smarttar-handler.desktop")], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_packaged_icon_and_right_click_action_match_the_program(self):
+        self.assertEqual((PROJECT / "packaging/arch/smarttar.svg").read_text(), smarttar.SMARTTAR_ICON)
+        action = (PROJECT / "packaging/arch/smarttar-right-click.desktop").read_text()
+        self.assertEqual(action, smarttar.right_click_action("/usr/bin/smarttar"))
+        types = set(re.search(r"^MimeType=(.+)$", action, re.MULTILINE).group(1).split(";"))
+        self.assertTrue({"application/vnd.appimage", "application/x-executable", "application/x-shellscript"} <= types)
+        recipe = (PROJECT / "packaging/arch/PKGBUILD.in").read_text()
+        self.assertIn("/usr/share/kio/servicemenus/smarttar.desktop", recipe)
+        self.assertIn("/usr/share/icons/hicolor/scalable/apps/smarttar.svg", recipe)
+
     def test_recipe_declares_only_existing_runtime_dependencies(self):
         recipe = (PROJECT / "packaging/arch/PKGBUILD.in").read_text()
         self.assertIn("arch=('any')", recipe)
-        self.assertIn("depends=('python>=3.10' 'kdialog' 'xdg-utils')", recipe)
+        self.assertIn("depends=('python>=3.10' 'kdialog' 'xdg-utils' 'libarchive' 'hicolor-icon-theme')", recipe)
         self.assertNotRegex(recipe, r"(?m)^install=")
         self.assertNotIn("systemctl", recipe)
         self.assertNotIn("/home/", recipe)

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# SmartTar v0.4.1 isolated Arch package and signed-upgrade checks
+# SmartTar v1.0.0 isolated Arch package and signed-upgrade checks
 set -euo pipefail
 
-test_version=0.4.1
+test_version=1.0.0
 if [[ $# -ne 1 || "${1:-}" == -* ]]
 then
     printf 'Usage: bash tools/test_arch_package.sh PACKAGE\n' >&2
@@ -85,12 +85,13 @@ expected = {
 for key, values in expected.items():
     if fields.get(key) != values:
         raise SystemExit(f"Unexpected package metadata for {key}: {fields.get(key)!r}")
-if set(fields.get("depend", [])) != {"python>=3.10", "kdialog", "xdg-utils"}:
+if set(fields.get("depend", [])) != {"python>=3.10", "kdialog", "xdg-utils", "libarchive", "hicolor-icon-theme"}:
     raise SystemExit("The runtime dependency list changed unexpectedly.")
 allowed = {
     ".PKGINFO", ".BUILDINFO", ".MTREE",
     "usr/bin/smarttar", "usr/lib/smarttar/smarttar.py",
     "usr/share/applications/smarttar-handler.desktop",
+    "usr/share/kio/servicemenus/smarttar.desktop", "usr/share/icons/hicolor/scalable/apps/smarttar.svg",
     "usr/share/licenses/smarttar/LICENSE", "usr/share/doc/smarttar/README.install",
 }
 members = subprocess.check_output(["bsdtar", "-tf", package], text=True).splitlines()
@@ -196,6 +197,7 @@ pacman_arguments=(
     --config "$test_workspace/pacman.conf" --hookdir "$test_workspace/hooks"
     --noconfirm --noscriptlet
     --assume-installed python=3.14 --assume-installed kdialog=99 --assume-installed xdg-utils=99
+    --assume-installed libarchive=99 --assume-installed hicolor-icon-theme=99
 )
 pacman "${pacman_arguments[@]}" -U "$old_package"
 test "$(python3 "$root_dir/usr/lib/smarttar/smarttar.py" --version)" = 0.3.0
@@ -280,7 +282,7 @@ record = {
     "tampered_database_rejected": True,
     "upgrade": {"from": "0.3.0-1 synthetic fixture", "to": version + "-1", "command": "pacman -Syu", "isolated_root": True},
     "existing_apps_shortcuts_and_preferences_preserved": True,
-    "isolated_root_dependency_assumptions": ["python=3.14", "kdialog=99", "xdg-utils=99"],
+    "isolated_root_dependency_assumptions": ["python=3.14", "kdialog=99", "xdg-utils=99", "libarchive=99", "hicolor-icon-theme=99"],
     "native_desktop_runtime_validation": False,
 }
 Path(result_path).write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")

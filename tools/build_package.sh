@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# SmartTar v0.4.1 checked-source Arch package build
+# SmartTar v1.0.0 checked-source Arch package build
 set -euo pipefail
 
-build_helper_version=0.4.1
+build_helper_version=1.0.0
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 project_dir="$(cd -- "$script_dir/.." && pwd)"
 prepare_only=false
@@ -69,7 +69,7 @@ if versions != [expected]:
     raise SystemExit("The application version does not match the package recipe.")
 PY
 
-for source_file in smarttar.py LICENSE packaging/arch/smarttar packaging/arch/smarttar-handler.desktop packaging/arch/README.install packaging/arch/PKGBUILD.in
+for source_file in smarttar.py LICENSE packaging/arch/smarttar packaging/arch/smarttar-handler.desktop packaging/arch/smarttar-right-click.desktop packaging/arch/smarttar.svg packaging/arch/README.install packaging/arch/PKGBUILD.in
 do
     if [[ ! -f "$project_dir/$source_file" || -L "$project_dir/$source_file" ]]
     then
@@ -81,9 +81,11 @@ install -m 755 "$project_dir/smarttar.py" "$build_workspace/source/smarttar.py"
 install -m 755 "$project_dir/packaging/arch/smarttar" "$build_workspace/source/smarttar"
 install -m 644 "$project_dir/LICENSE" "$build_workspace/source/LICENSE"
 install -m 644 "$project_dir/packaging/arch/smarttar-handler.desktop" "$build_workspace/source/smarttar-handler.desktop"
+install -m 644 "$project_dir/packaging/arch/smarttar-right-click.desktop" "$build_workspace/source/smarttar-right-click.desktop"
+install -m 644 "$project_dir/packaging/arch/smarttar.svg" "$build_workspace/source/smarttar.svg"
 install -m 644 "$project_dir/packaging/arch/README.install" "$build_workspace/source/README.install"
 
-release_epoch="${SOURCE_DATE_EPOCH:-1795564800}"
+release_epoch="${SOURCE_DATE_EPOCH:-1797984000}"
 if [[ ! "$release_epoch" =~ ^[0-9]+$ ]]
 then
     printf 'SOURCE_DATE_EPOCH must be a nonnegative integer.\n' >&2
@@ -92,7 +94,7 @@ fi
 source_archive="smarttar-${build_helper_version}.tar"
 tar --format=ustar --sort=name --mtime="@$release_epoch" --owner=0 --group=0 --numeric-owner \
     -cf "$build_workspace/build/$source_archive" -C "$build_workspace/source" \
-    LICENSE README.install smarttar smarttar-handler.desktop smarttar.py
+    LICENSE README.install smarttar smarttar-handler.desktop smarttar-right-click.desktop smarttar.py smarttar.svg
 source_sha256="$(sha256sum "$build_workspace/build/$source_archive")"
 source_sha256="${source_sha256%% *}"
 python3 - "$project_dir/packaging/arch/PKGBUILD.in" "$build_workspace/build/PKGBUILD" "$source_sha256" <<'PY'

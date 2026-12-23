@@ -1,4 +1,4 @@
-# SmartTar v0.4.1 package and signed-upgrade validation
+# SmartTar v1.0.0 package and signed-upgrade validation
 name: SmartTar Arch package
 
 on:
@@ -14,7 +14,7 @@ permissions:
 jobs:
   package:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     container: archlinux:base-devel
     steps:
       - name: Install build and test tools in the disposable Arch container
@@ -29,18 +29,23 @@ jobs:
           useradd --create-home smarttar-build
           install -d -o smarttar-build -g smarttar-build /tmp/smarttar-build-output
           install -d -o smarttar-build -g smarttar-build /tmp/smarttar-build-source
-          for source_file in smarttar.py LICENSE tools/build_package.sh packaging/arch/PKGBUILD.in packaging/arch/smarttar packaging/arch/smarttar-handler.desktop packaging/arch/README.install
+          for source_file in smarttar.py LICENSE tools/build_package.sh packaging/arch/PKGBUILD.in packaging/arch/smarttar packaging/arch/smarttar-handler.desktop packaging/arch/smarttar-right-click.desktop packaging/arch/smarttar.svg packaging/arch/README.install
           do
             install -Dm644 "$source_file" "/tmp/smarttar-build-source/$source_file"
           done
           chown -R smarttar-build:smarttar-build /tmp/smarttar-build-source
+      - name: Run all application checks on Arch Linux as a normal user
+        run: |
+          cp -r . /tmp/smarttar-check
+          chown -R smarttar-build:smarttar-build /tmp/smarttar-check
+          runuser -u smarttar-build -- sh -c 'cd /tmp/smarttar-check && python3 -m unittest discover -s tests -v'
       - name: Build the checked-out package
         run: runuser -u smarttar-build -- bash /tmp/smarttar-build-source/tools/build_package.sh /tmp/smarttar-build-output
       - name: Validate the package and a signed system upgrade
         env:
           SMARTTAR_DISPOSABLE_CONTAINER: '1'
           SMARTTAR_BUILD_USER: smarttar-build
-        run: bash tools/test_arch_package.sh /tmp/smarttar-build-output/smarttar-0.4.1-1-any.pkg.tar.zst
+        run: bash tools/test_arch_package.sh /tmp/smarttar-build-output/smarttar-1.0.0-1-any.pkg.tar.zst
       - name: Save package test outputs
         uses: actions/upload-artifact@v7
         with:
