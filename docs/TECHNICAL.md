@@ -76,6 +76,8 @@ SmartTar looks at the contents of a file. The ending of the name only helps when
 | Other archives | Unpack into a new folder next to the download, or into a folder that you choose |
 | ZIP files without an app | Open directly in Ark or in the app that opened them before |
 | Themes and icon sets | Explain where to add them in System Settings |
+| Fonts | Unpack them into a new folder and explain how to install them |
+| Java itself (JDK or JRE) | Offer the Java of the system, which gets updates |
 | Steam compatibility tools such as GE-Proton | Explain how to add them |
 | Source code and `PKGBUILD` recipes | Explain what they are and where to find a ready app |
 | Windows, Mac, iPhone, Android and Snap files, disc images | Explain what they are and look for a Linux version on Flathub |
@@ -86,13 +88,21 @@ Nothing from a download runs while SmartTar looks at it, installs it or unpacks 
 
 ## How SmartTar finds the app
 
-**The program.** SmartTar reads the first bytes of the files to find Linux programs and scripts. It scores them by their name, their place in the archive and the menu files that come with the app. Known helper programs such as updaters, crash reporters and sandboxes never win, unless the download is named after them. When two programs are equally likely, SmartTar asks which one to use.
+**The program.** SmartTar reads the first bytes of the files to find Linux programs and scripts. It scores them by their name, their place in the archive and the menu files that come with the app. Known helper programs such as updaters, crash reporters and sandboxes never win, unless the download is named after them. A program for 32-bit computers only wins when there is no other. When two programs are equally likely, SmartTar asks which one to use.
 
-**Name, version and icon.** In this order: the app's own files (`application.ini`, `product.json`, `product-info.json`, package information), its menu file and finally the name of the download. For AppImages, SmartTar reads the menu file and the icon from the disk image inside the file. It has its own small reader for this, so the AppImage is never mounted or started. When something cannot be read, the app gets a normal menu entry with a general icon.
+Some apps only work when their own script starts them, for example because it tells them where their libraries are. SmartTar starts the script when it lies in the main folder and runs the program that was found.
+
+**Name, version and icon.** In this order: the app's own files (`application.ini`, `product.json`, `product-info.json`, package information), its menu file and finally the name of the download. For AppImages, SmartTar reads the menu file and the icon from the disk image inside the file. It has its own small reader for this, so the AppImage is never mounted or started. When something cannot be read, the app gets a normal menu entry with a general icon. Icons for Windows (`.ico`) are turned into PNG pictures when there is nothing better.
+
+**Menu section and default apps.** Many downloads come without a menu file, for example Firefox, Telegram or the Minecraft launcher. SmartTar has a short list of well-known apps, so they still appear in the right section of the menu. Web browsers and mail apps can be chosen as default apps in System Settings. Each menu entry also names the window of the app, so the taskbar shows the right icon.
 
 **Permissions.** Archives that were made on Windows forget which files are programs. SmartTar recognizes Linux programs by their contents in that case and marks them again.
 
-**DEB and RPM packages.** Install scripts inside packages are never run. Links that point to system folders are translated so that they stay inside the app's folder, and links that lead nowhere are left out. Only programs that work from any folder are offered.
+**DEB and RPM packages.** Install scripts inside packages are never run. Only programs that work from any folder are offered. When a package also brings system services or device rules, SmartTar suggests the same app from the system's own software source first, if it is there. Steam is an example.
+
+RPM packages that were made with RPM 6 keep the names of their files apart from the contents. SmartTar puts the two together itself, because `bsdtar` cannot read these packages yet.
+
+**Links.** Links that point to system folders or to the computer of the developer are translated so that they stay inside the app's folder. Links that lead nowhere are left out. The rest of the download is not affected.
 
 **AppImages without FUSE 2.** Older AppImages need `libfuse.so.2`. SmartTar offers to install `fuse2`. Without it, the menu entry starts the app with `APPIMAGE_EXTRACT_AND_RUN=1`, which works but takes longer.
 
@@ -118,8 +128,8 @@ If the Trash cannot be used, for example because the home folder is on an unusua
 
 After installing, SmartTar reads which system libraries the program needs. It does not run `ldd`, because that can start code from the program.
 
-- When every missing library belongs to a known package in the system's software source, SmartTar offers to install those packages.
-- Otherwise it names the missing parts, so you can look for them or ask for help.
+- SmartTar looks up which packages in the system's software source hold the missing libraries and offers to install them.
+- Libraries that no package has are named, so you can look for them or ask for help.
 - If an app stops right after it was opened, SmartTar reads the message of the app and explains common reasons, such as a missing library, a system that is too old or the wrong processor.
 
 System steps use `pkexec pacman -S --needed` or `pkexec pacman -U` and always ask first. SmartTar never refreshes the package lists on its own and never does a partial update. On systems with read-only system files, such as SteamOS, these steps are not offered.
@@ -129,8 +139,9 @@ System steps use `pkexec pacman -S --needed` or `pkexec pacman -U` and always as
 SmartTar cannot know whether a website or a developer is honest. These checks protect your files from broken or strange archives. They are not a virus scan and not a signature check.
 
 - Paths that are absolute, that contain `..` or that appear twice are refused.
-- Links must stay inside the app's folder and lead to something that exists. Loops, sparse files and device files are refused.
-- Files are never written through a link. Links are created last.
+- A link is only created when it stays inside the app's folder and leads to something that exists. All others are left out, also links that lead in a circle.
+- Files are never written through a link. An archive that tries this is refused. Links are created last.
+- Sparse files, device files and damaged hard links are refused.
 - Owners and special permissions from an archive are ignored.
 - The file must stay the same between looking and unpacking. SmartTar compares its checksum, or its size and times for formats that are not read from start to end, such as ZIP.
 - Free space is checked before unpacking.
@@ -260,17 +271,33 @@ The second line adds a test with an archive larger than 1 GiB. It needs about 2.
 
 The example apps in the tests are made up. Their folders are built like the ones of well-known apps, but the programs inside are placeholders. A passed test shows that SmartTar picks and installs the right file. It does not show that a certain app from a website works.
 
+### Check with real downloads
+
+On December 23, 2026, before the release of version 1.0.0, SmartTar looked at 235 real downloads on Arch Linux with the KDE programs. They came from the websites and GitHub pages of popular programs and had almost 40 GB together. SmartTar unpacked the apps and wrote their menu entries in a test folder. It did not start any of them.
+
+| Result | Downloads |
+| --- | ---: |
+| Finished menu entry with name, section and program | 199 |
+| Arch packages for Pacman, and Flatpak files | 10 |
+| Installers that open after a warning: Miniconda, NVIDIA driver, VirtualBox | 3 |
+| Explained: files for Windows, Mac, Android and ARM, source code, themes, fonts, Java itself, Proton, a Minecraft mod, a disc image and packages that need parts of their own system | 22 |
+| Too large: the Papirus icons with more than 100,000 files | 1 |
+
+What I learned from this is part of the tests now, mostly in `tests/test_real_downloads.py`.
+
+I also installed eleven of the apps on Ubuntu 24.04 with a virtual screen and opened them. Prism Launcher, SuperTuxKart, Space Station 14, Zen Browser, Brave, Vesktop, Heroic and balenaEtcher showed their window, and its name was the one in their menu entry. The apps based on a web browser needed `--no-sandbox` there, because the test ran inside a container. SmartTar never adds this option. LocalSend and ONLYOFFICE did not start, because that computer had no `libayatana-appindicator3` and no `libnotify`. SmartTar finds both on Arch Linux and offers to install them. Ventoy asked for administrator rights, which were not available there.
+
 ## Performance measurements
 
 Measured on December 23, 2026 with SmartTar 1.0.0 and Python 3.12.3 on Linux, as the middle of three runs. The times include starting and ending the program. Windows and the file cache of the system are not included.
 
 | Task | Time | Highest memory |
 | --- | ---: | ---: |
-| Start with `--version` | 0.13 s | 33 MiB |
-| Look at an archive with 64 MiB | 0.23 s | 34 MiB |
-| Look at it and unpack it | 0.35 s | 38 MiB |
-| Look at an archive with 5,000 files | 0.50 s | 41 MiB |
-| Look at it and unpack it | 1.06 s | 41 MiB |
+| Start with `--version` | 0.12 s | 35 MiB |
+| Look at an archive with 64 MiB | 0.21 s | 36 MiB |
+| Look at it and unpack it | 0.29 s | 40 MiB |
+| Look at an archive with 5,000 files | 0.45 s | 43 MiB |
+| Look at it and unpack it | 0.90 s | 43 MiB |
 
 These are numbers from one computer. An archive is read twice, once to look at it and once to unpack it. Downloads with `.xz` take longer, because that format is slow to unpack. A window with a progress bar and a Cancel button appears when something takes longer than a moment.
 

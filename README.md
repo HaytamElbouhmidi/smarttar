@@ -118,7 +118,7 @@ Websites often offer many files. Take the first one from this list that you can 
 
 If you have to choose a type of computer, take **x86_64**, **x64** or **amd64**. That fits almost every PC and laptop. **arm64** and **aarch64** are for other devices.
 
-SmartTar also unpacks `.7z`, `.rar`, `.tar`, `.gz` and other archives. It recognizes files by what is inside, so a wrong or missing ending is not a problem. Unfinished, empty and damaged downloads get a clear message instead of a strange error.
+SmartTar also unpacks `.7z`, `.rar`, `.tar`, `.gz` and other archives. Themes and fonts are recognized too, and SmartTar tells you where they belong. It looks at what is inside a file, so a wrong or missing ending is not a problem. Unfinished, empty and damaged downloads get a clear message instead of a strange error.
 
 ![SmartTar explaining that a download is for Windows](docs/screenshots/05-windows-download.png)
 
@@ -147,9 +147,11 @@ sudo pacman -R smarttar
 
 ## How well is it tested?
 
-Every change runs through more than 400 automatic checks on GitHub, on Ubuntu and on Arch Linux. One of them sets up SmartTar on a virtual KDE desktop, opens example downloads with a double-click and presses the real buttons to install, update and remove apps. Every published package is also installed from the public update source on a fresh Arch Linux system.
+Every change runs through about 500 automatic checks on GitHub, on Ubuntu and on Arch Linux. One of them sets up SmartTar on a virtual KDE desktop, opens example downloads with a double-click and presses the real buttons to install, update and remove apps. Every published package is also installed from the public update source on a fresh Arch Linux system.
 
-These checks use made-up example apps that are packed like the well-known ones. They cannot cover every app on the internet and every real computer. Version 1.0.0 still needs a test with real downloads on a real CachyOS laptop. If an app is not recognized or does not open, please [tell me about it](https://github.com/HaytamElbouhmidi/smarttar/issues) and add the link to the download.
+Before version 1.0.0, I also gave SmartTar 235 real downloads of popular programs, almost 40 GB in total. It made a finished menu entry for 199 of them, among them Firefox, Chrome, Discord, Steam, Blender, GIMP, VS Code and Minecraft. It handed 10 to Flatpak or to the system's own installer and explained the others, such as Windows files, themes and source code. Only one was too large, a collection of more than 100,000 icons. I also opened eleven of the installed apps on a virtual screen. Eight started right away. The other three needed system parts or administrator rights that the test computer did not have.
+
+What is still missing is a test on a real CachyOS laptop and on a real Steam Deck, including the steps that ask for your password. If an app is not recognized or does not open, please [tell me about it](https://github.com/HaytamElbouhmidi/smarttar/issues) and add the link to the download.
 
 The pictures on this page show the real windows with example apps. Colors and window borders depend on your theme.
 

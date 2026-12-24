@@ -9,17 +9,19 @@ The first full version. It is made for people who are new to Linux: open a downl
 **More downloads**
 
 - Install apps from `.tar.xz`, `.tar.bz2`, `.tar.zst`, `.tar`, `.zip`, `.7z`, `.rar` and other archives, not only from `.tar.gz`.
-- Take apps out of `.deb` and `.rpm` packages without running their install scripts.
+- Take apps out of `.deb` and `.rpm` packages without running their install scripts. This includes packages made with RPM 6, which `bsdtar` cannot read yet.
 - Install `.flatpakref` files with Flatpak, Arch packages with Pacman, Java apps from `.jar` files and plain Linux programs without an ending.
 - Open `.run` and `.sh` installers only after a warning, with a choice to read them first.
 - Continue with the real download when it is packed inside another archive.
-- Explain downloads that cannot be installed: Windows, Mac, Android and Snap files, source code, themes, Steam tools, web pages with the wrong name, checksum files, and unfinished, empty or damaged files.
+- Explain downloads that cannot be installed: Windows, Mac, Android and Snap files, source code, themes, fonts, Java itself, Steam tools, web pages with the wrong name, checksum files, and unfinished, empty or damaged files.
 - Recognize files by their contents, so a wrong or missing ending does not matter.
 
 **Easier to use**
 
 - One question with an Install button instead of a list of technical choices. Everything else is under More options.
 - Apps get their real name, version, icon and menu section, also from inside AppImages.
+- Well-known downloads without a menu file, such as Firefox and Telegram, still land in the right section of the menu. Web browsers and mail apps can be chosen as default apps.
+- When a package needs parts deep in the system, as Steam does, the version from the system's own software source is offered first.
 - A SmartTar window in the app menu to open and remove apps, choose a download, look up which file to download and change what a double-click does.
 - Updates replace the old version and keep the menu entry. Old versions and removed apps go to the Trash.
 - A right-click action, Install with SmartTar, for AppImages and all other downloads.
@@ -30,15 +32,17 @@ The first full version. It is made for people who are new to Linux: open a downl
 **Safer**
 
 - Every new format goes through the same checks as before: no paths or links that leave the app's folder, size limits, and no changes between looking and unpacking.
+- Links that lead out of the app's folder or to nowhere are corrected or left out. Earlier versions refused the whole download.
 - A failed installation or update brings the previous version back.
 - Closing any window with Escape or its X button now counts as Cancel. Earlier versions showed an error for some windows.
 
 **For developers**
 
 - New commands: `--install`, `--list`, `--remove`.
-- More than 440 tests on Python 3.10 to 3.14 and on Arch Linux, and an automatic walk through the real windows on a virtual KDE desktop.
+- About 500 tests on Python 3.10 to 3.14 and on Arch Linux, and an automatic walk through the real windows on a virtual KDE desktop.
+- A check with 235 real downloads of popular programs. The [technical guide](docs/TECHNICAL.md#check-with-real-downloads) lists the results.
 
-Not tested yet: real downloads on a real CachyOS laptop, and a real Steam Deck. The example apps in the tests are made up.
+Not tested yet: a real CachyOS laptop, a real Steam Deck, and the steps that ask for the password.
 
 ## 0.4.1
 
