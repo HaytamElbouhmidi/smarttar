@@ -18,8 +18,6 @@ On Windows you download a file, double-click it and click Install. I built Smart
 
 ## Set it up once
 
-> **Good to know:** The signed package of version 1.0.0 is not in the update source yet. Until it is, the line below installs version 0.4.0, which only opens `.tar.gz` and AppImage files. If you want 1.0.0 right away and have not set up SmartTar before, use the line for your account only under **Other ways to set it up**.
-
 1. Open **Konsole** from your app menu.
 2. Copy this line. Paste it into Konsole with **Ctrl+Shift+V** and press **Enter**.
 
@@ -49,7 +47,7 @@ curl -fsSL https://raw.githubusercontent.com/HaytamElbouhmidi/smarttar/main/inst
 
 **Steam Deck.** Use the normal line from above in Desktop Mode. The setup notices SteamOS and installs SmartTar for your account only. I have not tested this on a real Steam Deck yet.
 
-**Already using an earlier SmartTar?** Version 1.0.0 arrives with a normal system update once it is published. Then open any `.tar.gz` or AppImage with SmartTar once. After that it also shows up in your app menu and offers to open the new file types. Your installed apps stay where they are.
+**Already using an earlier SmartTar?** Version 1.0.0 arrives with your next normal system update. Then open any `.tar.gz` or AppImage with SmartTar once. After that it also shows up in your app menu and offers to open the new file types. Your installed apps stay where they are.
 
 </details>
 

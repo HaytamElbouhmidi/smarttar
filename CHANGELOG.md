@@ -2,7 +2,7 @@
 
 ## 1.0.0
 
-Status: The source is complete and passed all automatic checks. The signed package is not published yet.
+Status: Testing. The signed package, a clean installation and the update from version 0.4.0 passed [the check of the public update source on December 24, 2026 (UTC)](https://github.com/HaytamElbouhmidi/smarttar/actions/runs/51479730144). A test on a real CachyOS laptop is still needed.
 
 The first full version. It is made for people who are new to Linux: open a download, click Install, and find the app in the menu.
 

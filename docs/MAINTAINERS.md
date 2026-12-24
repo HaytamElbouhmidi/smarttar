@@ -120,6 +120,15 @@ The workflow checks actual public HTTPS downloads after publishing, including th
 
 The live check then obtains the retained signed v0.4.0 package from the original distribution commit, checks its recorded SHA-256 and requires a trusted package signature in the disposable container. A normal Pacman system update has to bring it to the new version. The transition from a synthetic `0.3.0` package is tested separately with a disposable signing key. Version 0.4.1 was a source update only and was never published as a package.
 
+### Verified v1.0.0 release
+
+The [production verification run](https://github.com/HaytamElbouhmidi/smarttar/actions/runs/51479730144) passed on December 24, 2026 (UTC). It verified the signatures of the public package, database and manifest, installed `1.0.0-1` with the setup helper and its real dependencies, checked all 23 package files and ran the migration of a normal user twice without losing apps, shortcuts or settings. It then installed the signed production package of version 0.4.0, and a normal `pacman -Syu` brought it to 1.0.0. This was the first update from one production version to the next.
+
+- Source tag: `v1.0.0`, commit `3af1dc2cfd4c6504ddc41e4512a631b996596493`.
+- Published package snapshot: `01cbc55e82af41c7bbe48f966a0233daf1dc4db5` on `packages`.
+
+The [release verification record](releases/v1.0.0-verification.json) holds the package hash, the signing fingerprint, the workflow link and the scope. The release remains **Testing** until it has been checked on a real CachyOS laptop with KDE Plasma and DEsk.
+
 ### Verified v0.4.0 release
 
 The [production verification run](https://github.com/HaytamElbouhmidi/smarttar/actions/runs/45696716737) passed on November 25, 2026. It verified public package, database, and manifest signatures, installed `0.4.0-1` with the real runtime dependencies, checked all 15 package files, and ran normal-user migration twice without losing existing apps, shortcuts, preferences, or the original rollback record. Only one legacy-script backup was created. The following full-system update completed with SmartTar already current.

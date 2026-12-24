@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "application_version": "1.0.0",
+  "package_version": "1.0.0-1",
+  "verification_date": "2026-12-24",
+  "evidence_kind": "Summary of observed workflow results and the signed release manifest",
+  "source_commit": "3af1dc2cfd4c6504ddc41e4512a631b996596493",
+  "release_tag": "v1.0.0",
+  "distribution_commit": "01cbc55e82af41c7bbe48f966a0233daf1dc4db5",
+  "repository_server": "https://raw.githubusercontent.com/HaytamElbouhmidi/smarttar/packages/any",
+  "signing_fingerprint": "89EFC028E6A2EF984615453D47B7FD7E5F99031F",
+  "package": "smarttar-1.0.0-1-any.pkg.tar.zst",
+  "package_sha256": "103ddfde6d4dc3a180118f984fdcf70ef52cb08cf6720d271361c3ea8cf9873c",
+  "verification_workflow": "https://github.com/HaytamElbouhmidi/smarttar/actions/runs/51479730144",
+  "verification_workflow_commit": "3af1dc2cfd4c6504ddc41e4512a631b996596493",
+  "verification_workflow_conclusion": "success",
+  "checks": {
+    "public_https_database_signature": "passed",
+    "public_https_package_signature": "passed",
+    "public_https_release_manifest_signature": "passed",
+    "clean_install_using_repository_setup_helper": "passed",
+    "real_runtime_dependencies_present": [
+      "python",
+      "kdialog",
+      "xdg-utils",
+      "libarchive",
+      "hicolor-icon-theme"
+    ],
+    "pacman_package_file_check": {
+      "total_files": 23,
+      "missing_files": 0
+    },
+    "normal_user_migration": "passed",
+    "repeated_migration": "passed",
+    "existing_apps_shortcuts_and_preferences": "preserved",
+    "legacy_program": "preserved in a recoverable backup",
+    "production_0_4_0_to_1_0_0_system_update": "passed with a normal pacman -Syu",
+    "synthetic_older_package_to_release_upgrade": "passed with a disposable test signing key",
+    "tampered_package_rejection": "passed",
+    "unsigned_package_rejection": "passed",
+    "tampered_database_rejection": "passed"
+  },
+  "scope": {
+    "environment": "Disposable Arch Linux container on GitHub Actions",
+    "native_cachyos_kde_plasma_desk_desktop": "Still requires laptop verification",
+    "steam_deck": "Not tested",
+    "third_party_apps_receive_updates_from_this_repository": false
+  },
+  "verification_artifact": {
+    "name": "smarttar-release-verification",
+    "id": 17725071098,
+    "sha256": "373dbe17aa6019614b37dd4d819b9b6b8843b0132d24a2298a4150599ecadc96",
+    "expires_at": "2027-01-23T01:11:05Z"
+  }
+}
