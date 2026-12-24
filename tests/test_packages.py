@@ -50,6 +50,56 @@ class PackageTests(unittest.TestCase):
         folder = self.install(info)
         self.assertEqual((folder / "payload/opt/Weather/weather").read_bytes(), APP)
 
+    def new_rpm(self, files=FILES, links=LINKS, name="weather-app-3.2.1.x86_64.rpm", **options):
+        return smarttar.inspect_archive(samples.make_new_rpm(self.root / name, files, links, **options))
+
+    def test_new_rpm_packages_open_without_other_programs(self):
+        """RPM 6 leaves the names out of the compressed part, which bsdtar cannot read."""
+        for number, compression in enumerate(("gzip", "xz", "bzip2", "") + (("zstd",) if shutil.which("zstd") else ())):
+            with self.subTest(compression=compression), patch.object(smarttar.shutil, "which", side_effect=lambda name: f"/usr/bin/{name}" if name == "zstd" else None):
+                info = self.new_rpm(compression=compression)
+                details = smarttar.app_details(info, info.binaries[0])
+                self.assertEqual((info.kind, info.binaries, info.certain), ("rpm", ("opt/Weather/weather",), True))
+                self.assertEqual((details.name, details.version, details.comment, details.icon, details.arguments), ("Weather", "3.2.1", "See the forecast", ICON, ("%U",)))
+                payload = smarttar.install_portable(info, info.binaries[0], self.root / f"apps{number}", self.root / f"menu{number}", plan=smarttar.make_plan(details, [])) / "payload"
+                self.assertEqual({name: (payload / name).read_bytes() for name, *_ in FILES}, {name: contents for name, contents, _ in FILES})
+                self.assertEqual((os.readlink(payload / "usr/bin/weather"), (payload / "usr/bin/weather").read_bytes()), ("../../opt/Weather/weather", APP))
+                self.assertEqual((payload / "opt/Weather/chrome-sandbox").stat().st_mode & 0o7777, 0o755)
+
+    def test_new_rpm_with_shared_and_announced_files_in_any_order(self):
+        info = self.new_rpm(same=["opt/Weather/weather-gui", "opt/Weather/weather-tray"], announced=["var/log/weather.log"])
+        payload = self.install(info) / "payload"
+        for name in ("weather-gui", "weather-tray"):
+            self.assertTrue(os.path.samefile(payload / "opt/Weather" / name, payload / "opt/Weather/weather"), name)
+        self.assertEqual((payload / "opt/Weather/weather").read_bytes(), APP)
+        self.assertFalse((payload / "var/log/weather.log").exists())
+        backwards = self.new_rpm(order=range(len(FILES) + len(LINKS))[::-1], name="backwards.rpm")
+        self.assertEqual({entry.path: entry.size for entry in backwards.entries if not entry.directory}, {**{name: len(contents) for name, contents, _ in FILES}, "usr/bin/weather": 0})
+
+    def test_unusual_new_rpm_packages_are_refused(self):
+        path = samples.make_new_rpm(self.root / "weather.rpm", FILES, LINKS)
+        original = path.read_bytes()
+        for size in (90, 120, 400, len(original) - 200, len(original) - 9):
+            path.write_bytes(original[:size])
+            with self.subTest(size=size), self.assertRaisesRegex(smarttar.SmartTarError, "Cannot read archive"):
+                smarttar.inspect_archive(path)
+        count = len(FILES) + len(LINKS) + 4  # The four folders are listed as well.
+        for problem, options in {
+            "a number without a file": {"order": [0, 4000]}, "too few names": {"tags": {1117: ["weather"]}}, "no folders": {"tags": {1118: None}},
+            "a folder that is not listed": {"tags": {1116: (4, [99] * count)}}, "no permissions": {"tags": {1030: None}}, "other sizes": {"tags": {5008: (5, [3] * count)}},
+            "a kind of compression that does not fit": {"tags": {1125: "xz"}},
+        }.items():
+            with self.subTest(problem), self.assertRaisesRegex(smarttar.SmartTarError, "Cannot read archive"):
+                self.new_rpm(name="unusual.rpm", **options)
+        for problem, options, message in (
+            ("leaves its folder", {"files": [("../../evil", b"bad", 0o644)]}, "Parent traversal"),
+            ("too many files", {"tags": {5008: (5, [1] * 100_001)}}, "100,000"),
+            ("a device", {"tags": {1030: (3, [0o020644] * count)}}, "special"),
+            ("the same file twice", {"order": [0, 0]}, "Duplicate"),
+        ):
+            with self.subTest(problem), self.assertRaisesRegex(smarttar.SmartTarError, message):
+                self.new_rpm(name="unusual.rpm", **options)
+
     def test_installed_deb_never_runs_its_scripts_or_keeps_special_permissions(self):
         with patch.object(smarttar.subprocess, "run", side_effect=AssertionError("Nothing may run")):
             folder = self.install(self.deb(compression="xz"))
@@ -113,7 +163,7 @@ class PackageTests(unittest.TestCase):
                  ("usr/share/applications/google-chrome.desktop", samples.desktop("Google Chrome", "/usr/bin/google-chrome-stable %U", "google-chrome", Categories="Network;WebBrowser;"), 0o644)]
         info = self.deb(files=files, links=[("usr/bin/google-chrome-stable", "/opt/google/chrome/google-chrome")], name="google-chrome-stable_current_amd64.deb")
         details = smarttar.app_details(info, info.binaries[0])
-        self.assertEqual((info.binaries, details.name, details.icon, details.categories), ((base + "google-chrome",), "Google Chrome", base + "product_logo_256.png", "Network;"))
+        self.assertEqual((info.binaries, details.name, details.icon, details.categories), ((base + "google-chrome",), "Google Chrome", base + "product_logo_256.png", "Network;WebBrowser;"))
 
     def test_package_for_another_computer_type(self):
         info = self.deb(control={"Architecture": "arm64"})

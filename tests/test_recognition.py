@@ -32,6 +32,14 @@ class NameTests(unittest.TestCase):
             "zen.linux-x86_64.tar.xz": ("Zen", ""),
             "shotcut-linux-x86_64-250511.txz": ("Shotcut", ""),
             "MyGame.x86_64": ("MyGame", ""),
+            "reaper786_linux_x86_64.tar.xz": ("Reaper786", "7.86"),
+            "cdda-linux-with-graphics-x64-2026-09-19-2324.tar.gz": ("Cdda", "2026-09-19"),
+            "eclipse-java-2026-09-R-linux-gtk-x86_64.tar.gz": ("Eclipse Java", "2026-09"),
+            "yt-dlp_linux": ("yt-dlp", ""),
+            "freetube-0.26.1-beta-linux-x64-portable.zip": ("FreeTube", "0.26.1-beta"),
+            "app-2.0-rc1-linux.zip": ("App", "2.0-rc1"),
+            "node-v26.15.1-linux-x64.tar.xz": ("Node.js", "26.15.1"),
+            "rpcs3-v0.0.44-20783-127867be_linux64.AppImage": ("RPCS3", "0.0.44"),
             "2048-game-1.0.tar.gz": ("2048 Game", "1.0"),
         }
         for filename, wanted in expected.items():
@@ -44,6 +52,21 @@ class NameTests(unittest.TestCase):
         self.assertEqual(smarttar.compare_versions("2.0", "2.0.0"), 0)
         self.assertEqual(smarttar.compare_versions("8f3ab2c", "1.0"), 0)
         self.assertEqual(smarttar.compare_versions("", "1.0"), 0)
+        self.assertEqual(smarttar.compare_versions("2026-09-19", "2026-09-05"), 1)
+        self.assertEqual(smarttar.compare_versions("2026-09", "2026-12"), -1)
+
+    def test_versions_and_names_are_shown_without_technical_endings(self):
+        for value, wanted in {
+            "1.3.4.258.gc60b10b0946a": "1.3.4.258", "26.11.15.glibc2.35": "26.11.15", "autoUpdateMode.glibc2.17": "", "1.19.1+66": "1.19.1", "v0.13.0": "0.13.0",
+            "3.4.13-linux1": "3.4.13-linux1", "2026.1223.1-lazer": "2026.1223.1-lazer", "5f3c2d1": "", "continuous": "", "000": "", "0.0.0": "", "12.21.6@162.0.1": "12.21.6", "1.0-beta2": "1.0-beta2", "": "",
+        }.items():
+            with self.subTest(value=value):
+                self.assertEqual(smarttar.clean_version(value), wanted)
+        self.assertEqual(smarttar.tidy_name("MuseScore Studio 4.7 Portable", "4.7.8.261202124"), "MuseScore Studio")
+        self.assertEqual(smarttar.tidy_name("Audacity 4", "4.0.2"), "Audacity")
+        self.assertEqual(smarttar.tidy_name("Portal 2", "1.0"), "Portal 2")
+        self.assertEqual(smarttar.tidy_name("rustdesk", "1.5.5"), "RustDesk")
+        self.assertEqual(smarttar.tidy_name("Notes 1.2", "3.0"), "Notes 1.2")
 
     def test_strange_names_stay_safe(self):
         self.assertEqual(smarttar.plain_text("One\nExec=evil\x1b[31m"), "One Exec=evil [31m")
@@ -101,7 +124,7 @@ class LayoutTests(unittest.TestCase):
                  (base + "Browser/start-tor-browser", samples.script(), 0o755), (base + "Browser/firefox", APP, 0o755), (base + "Browser/updater", APP, 0o755),
                  (base + "Browser/application.ini", b"[App]\nName=Firefox\nVersion=128.0\n", 0o644), (base + "Browser/browser/chrome/icons/default/default128.png", PIC, 0o644)]
         details = self.check(self.look("tor-browser-linux-x86_64-14.5.tar.xz", files), base + "Browser/start-tor-browser", "Tor Browser", "14.5", base + "Browser/browser/chrome/icons/default/default128.png")
-        self.assertEqual((details.categories, details.wm_class, details.arguments), ("Network;", "Tor Browser", ()))
+        self.assertEqual((details.categories, details.wm_class, details.arguments, details.mime_types), ("Network;WebBrowser;Security;", "Tor Browser", (), ""))
 
     def test_ide_that_describes_its_own_start_file(self):
         product = {"name": "IntelliJ IDEA", "version": "2025.1.1", "productCode": "IU", "svgIconPath": "bin/idea.svg",
@@ -117,7 +140,7 @@ class LayoutTests(unittest.TestCase):
         files = [(base + "blender-thumbnailer", APP, 0o755), (base + "blender", APP, 0o755), (base + "blender-symbolic.svg", samples.SVG, 0o644), (base + "blender.svg", samples.SVG, 0o644),
                  (base + "4.5/python/bin/python3.11", APP, 0o755), (base + "blender.desktop", samples.desktop("Blender", "blender %f", "blender", Categories="Graphics;3DGraphics;", MimeType="application/x-blender;"), 0o644)]
         details = self.check(self.look("blender-4.5.1-linux-x64.tar.xz", files), base + "blender", "Blender", "4.5.1", base + "blender.svg")
-        self.assertEqual((details.arguments, details.mime_types, details.categories), (("%f",), "application/x-blender;", "Graphics;"))
+        self.assertEqual((details.arguments, details.mime_types, details.categories), (("%f",), "application/x-blender;", "Graphics;3DGraphics;"))
 
     def test_program_behind_a_link(self):
         files = [("Postman/app/Postman", APP, 0o755), ("Postman/app/chrome-sandbox", APP, 0o755), ("Postman/app/icons/icon_128x128.png", PIC, 0o644)]
@@ -128,12 +151,12 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(self.look("Zotero-7.0.15_linux-x86_64.tar.bz2", files)[0].binaries[0], "Zotero_linux-x86_64/zotero")
         files = [("zoom/zoom", APP, 0o755), ("zoom/ZoomLauncher", APP, 0o755), ("zoom/zopen", APP, 0o755)]
         info, details = self.look("zoom_x86_64.tar.xz", files)
-        self.assertEqual((info.binaries[0], info.certain, details.name), ("zoom/ZoomLauncher", True, "Zoom"))
+        self.assertEqual((info.binaries[0], info.certain, details.name, details.wm_class), ("zoom/ZoomLauncher", True, "Zoom", "zoom"))
 
     def test_script_only_app_and_bundled_runtime(self):
         files = [("arduino-1.8.19/install.sh", samples.script(), 0o755), ("arduino-1.8.19/arduino", samples.script(), 0o755), ("arduino-1.8.19/arduino-builder", APP, 0o755),
                  ("arduino-1.8.19/java/bin/java", APP, 0o755), ("arduino-1.8.19/lib/arduino_icon.ico", PIC, 0o644)]
-        self.check(self.look("arduino-1.8.19-linux64.tar.xz", files), "arduino-1.8.19/arduino", "Arduino", "1.8.19", "")
+        self.check(self.look("arduino-1.8.19-linux64.tar.xz", files), "arduino-1.8.19/arduino", "Arduino", "1.8.19", "arduino-1.8.19/lib/arduino_icon.ico")
 
     def test_game_engine_and_exported_game(self):
         self.check(self.look("Godot_v4.4-stable_linux.x86_64.zip", [("Godot_v4.4-stable_linux.x86_64", APP, 0o755)]), "Godot_v4.4-stable_linux.x86_64", "Godot", "4.4", "")
@@ -146,12 +169,12 @@ class LayoutTests(unittest.TestCase):
         cases = [
             ("discord-0.0.98.tar.gz", "Discord/Discord", "Discord", "0.0.98", ["Discord/chrome-sandbox", "Discord/chrome_crashpad_handler"], {"Discord/postinst.sh": ""}),
             ("jetbrains-toolbox-2.5.2.tar.gz", "jetbrains-toolbox-2.5.2/jetbrains-toolbox", "JetBrains Toolbox", "2.5.2", [], {}),
-            ("reaper729_linux_x86_64.tar.xz", "reaper_linux_x86_64/REAPER/reaper", "Reaper", "", ["reaper_linux_x86_64/REAPER/reamote-server", "reaper_linux_x86_64/REAPER/Plugins/reaper_host_x86_64"], {"reaper_linux_x86_64/install-reaper.sh": ""}),
+            ("reaper729_linux_x86_64.tar.xz", "reaper_linux_x86_64/REAPER/reaper", "REAPER", "7.29", ["reaper_linux_x86_64/REAPER/reamote-server", "reaper_linux_x86_64/REAPER/Plugins/reaper_host_x86_64"], {"reaper_linux_x86_64/install-reaper.sh": ""}),
             ("ffmpeg-release-amd64-static.tar.xz", "ffmpeg-7.0.2-amd64-static/ffmpeg", "FFmpeg", "7.0.2", ["ffmpeg-7.0.2-amd64-static/ffprobe", "ffmpeg-7.0.2-amd64-static/qt-faststart"], {}),
             ("SummerStory-1.0-linux.tar.bz2", "SummerStory-1.0-linux/SummerStory.sh", "SummerStory", "1.0", ["SummerStory-1.0-linux/lib/py3-linux-x86_64/SummerStory"], {"SummerStory-1.0-linux/SummerStory.sh": ""}),
             ("MyShooter-Linux.zip", "LinuxNoEditor/MyShooter.sh", "MyShooter", "", ["LinuxNoEditor/MyShooter/Binaries/Linux/MyShooter-Linux-Shipping", "LinuxNoEditor/Engine/Binaries/Linux/CrashReportClient"], {"LinuxNoEditor/MyShooter.sh": shooter}),
             ("processing-4.3.4-linux-x64.tgz", "processing-4.3.4/processing", "Processing", "4.3.4", ["processing-4.3.4/java/bin/java"], {"processing-4.3.4/processing": "", "processing-4.3.4/processing-java": "", "processing-4.3.4/install.sh": ""}),
-            ("eclipse-java-2025-06-R-linux-gtk-x86_64.tar.gz", "eclipse/eclipse", "Eclipse", "2025", [], {}),
+            ("eclipse-java-2025-06-R-linux-gtk-x86_64.tar.gz", "eclipse/eclipse", "Eclipse", "2025-06", [], {}),
             ("ripgrep-14.1.1-x86_64-unknown-linux-musl.tar.gz", "ripgrep-14.1.1-x86_64-unknown-linux-musl/rg", "Ripgrep", "14.1.1", [], {}),
         ]
         for filename, wanted, name, version, programs, scripts in cases:
@@ -169,6 +192,8 @@ class LayoutTests(unittest.TestCase):
             "Papirus.tar.xz": ("theme", [("Papirus/index.theme", b"[Icon Theme]\n", 0o644), ("Papirus-Dark/index.theme", b"[Icon Theme]\n", 0o644), ("Papirus/48x48/apps/a.svg", samples.SVG, 0o644)]),
             "Sweet.tar.xz": ("theme", [("Sweet/metadata.json", b"{}", 0o644), ("Sweet/contents/defaults", b"x", 0o644)]),
             "letters.tar.xz": ("files", [("letters/metadata.json", b"{}", 0o644), ("letters/one.txt", b"x", 0o644)]),
+            "JetBrainsMono.tar.xz": ("fonts", [("JetBrainsMono-Bold.ttf", b"\0\1\0\0", 0o644), ("JetBrainsMono-Regular.ttf", b"\0\1\0\0", 0o644), ("OFL.txt", b"x", 0o644), ("README.md", b"x", 0o644)]),
+            "website.tar.xz": ("files", [("site/font.ttf", b"\0\1\0\0", 0o644), ("site/a.css", b"x", 0o644), ("site/b.css", b"x", 0o644), ("site/c.js", b"x", 0o644)]),
         }
         for filename, (kind, files) in cases.items():
             with self.subTest(filename=filename):
@@ -200,6 +225,9 @@ class MenuDetailTests(unittest.TestCase):
         self.assertEqual(smarttar.launch_arguments("env BAMF=1 /usr/bin/code --unity-launch %F %F"), ("--unity-launch", "%F"))
         self.assertEqual(smarttar.launch_arguments("editor --new-window --class=Editor %f"), ("--new-window", "--class=Editor", "%f"))
         self.assertEqual(smarttar.launch_arguments('app --open "$(touch /tmp/x)" %u ; rm -rf ~'), ("%u",))
+        self.assertEqual(smarttar.launch_arguments("/usr/bin/discord --url -- %u"), ("--url", "--", "%u"))
+        self.assertEqual(smarttar.launch_arguments("app --open-url %U --quiet"), ("--open-url", "%U", "--quiet"))
+        self.assertEqual(smarttar.launch_arguments("digikam -qwindowtitle %c %i %U"), ("%U",))
         self.assertEqual(smarttar.launch_arguments(""), ())
 
     def test_exec_lines_survive_a_round_trip(self):
@@ -209,7 +237,8 @@ class MenuDetailTests(unittest.TestCase):
                 self.assertEqual([word.replace("%%", "%") for word in words], [path, "%U"])
 
     def test_menu_sections_and_types_are_filtered(self):
-        self.assertEqual(smarttar.clean_categories("Video;Player;KDE;"), "AudioVideo;Video;")
+        self.assertEqual(smarttar.clean_categories("Video;Player;KDE;"), "AudioVideo;Video;Player;")
+        self.assertEqual(smarttar.clean_categories("Network;WebBrowser;Application;X-Suse;bad entry;"), "Network;WebBrowser;")
         self.assertEqual(smarttar.clean_categories("Nonsense"), "Utility;")
         self.assertEqual(smarttar.clean_mime_types("text/plain;x-scheme-handler/app;bad type;evil\n;"), "text/plain;x-scheme-handler/app;")
 

@@ -351,6 +351,34 @@ class OtherDownloadTests(WindowCase):
         self.open(path, ("Look for the button Install from File there", "no"), ("What would you like", "cancel"), ("This is a theme", "yes"))
         self.assertEqual(self.started, [["/usr/bin/systemsettings"]])
 
+    def test_fonts_are_unpacked_with_the_next_step(self):
+        path = self.tar("JetBrainsMono.tar.xz", [("JetBrainsMono-Bold.ttf", b"font", 0o644), ("OFL.txt", b"text", 0o644)])
+        self.open(path, ("These are fonts, not an app 2 files, 8 bytes SmartTar can put them in a new folder for you.", "yes"), ("Your files are ready", "cancel"))
+        self.assertTrue((self.downloads / "JetBrainsMono/JetBrainsMono-Bold.ttf").is_file())
+
+    def test_java_download_leads_to_the_java_of_the_system(self):
+        path = self.tar("jdk-21_linux-x64_bin.tar.gz", [("jdk-21.0.13/bin/java", samples.program(), 0o755), ("jdk-21.0.13/bin/javac", samples.program(), 0o755), ("jdk-21.0.13/release", b"JAVA_VERSION", 0o644)])
+        self.open(path, ("This is Java, not an app 3 files", "cancel"))
+        self.tools.update({"pacman", "pkexec"})
+        with patch.object(smarttar, "install_packages", return_value=True) as install:
+            self.open(path, ("SmartTar can install that one now", "no"), ("What would you like", "cancel"), ("SmartTar can install that one now", "yes"), ("Java is installed", "ok"))
+        self.assertEqual(install.call_args.args[0], ["jre-openjdk"])
+        self.tools.add("java")
+        self.open(path, ("Your computer already has Java", "cancel"))
+        self.assertEqual(self.titles(), [])
+
+    def test_app_with_system_parts_is_better_from_the_system(self):
+        """The packages of Steam and Mullvad VPN bring services or device rules that belong into the system."""
+        files = [("opt/VPN/vpn", samples.program(), 0o755), ("usr/lib/systemd/system/vpn.service", b"[Unit]\n", 0o644), ("usr/share/applications/vpn.desktop", samples.desktop("VPN", "/opt/VPN/vpn"), 0o644)]
+        path = samples.make_deb(self.downloads / "vpn_1.0_amd64.deb", files, control={"Package": "vpn", "Version": "1.0"})
+        self.open(path, ("Some of its parts need to be installed into the system", "cancel"))
+        with patch.object(smarttar, "system_package_for", return_value=("vpn", "A VPN")), patch.object(smarttar, "install_packages", return_value=True) as install:
+            desktop = self.open(path, ("Your system offers vpn itself and keeps it up to date, so that is the better choice.", "yes"), ("VPN is installed", "ok"))
+            self.assertEqual(desktop.button(0), "Install it with your system")
+            self.assertEqual(install.call_args.args[0], ["vpn"])
+            self.open(path, ("the better choice", "no"), ("What would you like", "replace"), ("VPN is installed", "cancel"))
+        self.assertEqual(self.titles(), ["VPN 1.0"])
+
     def test_minecraft_mod_is_not_installed(self):
         path = samples.make_zip(self.downloads / "trees-fabric.jar", [("META-INF/MANIFEST.MF", b"Manifest-Version: 1.0\r\n", 0o644), ("fabric.mod.json", b"{}", 0o644)], system=0)
         self.desktop(("This is a mod or plugin for Minecraft, not an app.", "ok"))
@@ -447,15 +475,31 @@ class SystemStepTests(WindowCase):
         self.assertEqual(install.call_args.args[0], ["notebook"])
         self.assertEqual(self.titles(), [])
 
-    def test_missing_libraries_are_installed_only_when_every_one_is_known(self):
+    def test_missing_libraries_are_looked_up_and_installed_after_a_question(self):
         self.tools.update({"pacman", "pkexec"})
-        with patch.object(smarttar, "system_package", return_value="A library"):
-            self.assertEqual(smarttar.packages_for(["libgtk-3.so.0", "libnss3.so", "libsmime3.so"]), ["gtk3", "nss"])
-            self.assertEqual(smarttar.packages_for(["libgtk-3.so.0", "libunknown.so.9"]), [])
+        nothing = subprocess.CompletedProcess([], 1, "", "error: target not found")
+        with patch.object(smarttar, "system_package", return_value="A library"), patch.object(smarttar, "run_command", return_value=nothing):
+            self.assertEqual(smarttar.packages_for(["libgtk-3.so.0", "libnss3.so", "libsmime3.so"]), (["gtk3", "nss"], []))
+            self.assertEqual(smarttar.packages_for(["libgtk-3.so.0", "libunknown.so.9"]), (["gtk3"], ["libunknown.so.9"]))
+            expected = {"libXcursor.so.1": "libxcursor", "libQt5Svg.so.5": "qt5-svg", "libQt6Widgets.so.6": "qt6-base", "libQt6QuickControls2.so.6": "qt6-declarative", "libSDL2_ttf-2.0.so.0": "sdl2_ttf"}
+            self.assertEqual({library: smarttar.package_with(library) for library in expected}, expected)
+        with patch.object(smarttar, "system_package", return_value=""), patch.object(smarttar, "run_command", return_value=subprocess.CompletedProcess([], 0, "openssl-3\n", "")) as asked:
+            self.assertEqual(smarttar.package_with("libssl.so.3"), "openssl-3")
+            self.assertEqual(asked.call_args.args, ("pacman", "-Spdd", "--print-format", "%n", "libssl.so=3-64"))
+            asked.reset_mock()
+            self.assertEqual([smarttar.package_with(name) for name in ("--root.so.1", "lib a.so.1", "libplain.so")], ["", "", ""])
+            asked.assert_not_called()
         with patch.object(smarttar, "missing_libraries", return_value=["libnss3.so"]), patch.object(smarttar, "system_package", side_effect=lambda name: "x" if name == "nss" else ""), \
                 patch.object(smarttar, "install_packages", return_value=True) as install:
             self.open(self.tar(), ("Install", "yes"), ("Notebook needs one more system part It uses libnss3.so", "yes"), ("installed", "cancel"))
         self.assertEqual(install.call_args.args[0], ["nss"])
+
+    def test_parts_that_the_system_does_not_offer_are_named(self):
+        self.tools.update({"pacman", "pkexec"})
+        with patch.object(smarttar, "missing_libraries", return_value=["libnss3.so", "libold.so.1"]), patch.object(smarttar, "packages_for", return_value=(["nss"], ["libold.so.1"])), \
+                patch.object(smarttar, "system_package", return_value=""), patch.object(smarttar, "install_packages") as install:
+            self.open(self.tar(), ("Install", "yes"), ("Your system does not offer libold.so.1, so the app may still not open", "cancel"), ("installed", "cancel"))
+        install.assert_not_called()
 
 
 class HomeWindowTests(WindowCase):

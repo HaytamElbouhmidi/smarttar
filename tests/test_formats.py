@@ -171,9 +171,12 @@ class DamagedAndDangerousTests(FormatCase):
                 with zipfile.ZipFile(path, "w") as archive:
                     archive.writestr(zipfile.ZipInfo(name), b"escape")
                 self.assert_refused(path, "traversal|Unsafe")
-        for target in ("/etc/passwd", "../../outside", "missing"):
+        for number, target in enumerate(("/etc/passwd", "../../outside", "missing")):
             with self.subTest(target=target):
-                self.assert_refused(samples.make_zip(self.root / "link.zip", FILES, [("Notebook/link", target)]), "link")
+                output = self.root / f"output-{number}"
+                smarttar.unpack_checked(smarttar.inspect_archive(samples.make_zip(self.root / "link.zip", FILES, [("Notebook/link", target)])), output)
+                self.assertFalse(os.path.lexists(output / "Notebook/link"))
+                self.assertTrue(all((output / name).is_file() for name, _, _ in FILES))
 
     def test_zip_special_files_and_duplicates_are_refused(self):
         path = self.root / "device.zip"

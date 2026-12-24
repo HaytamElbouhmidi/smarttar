@@ -88,10 +88,10 @@ class SmartTarTests(unittest.TestCase):
         with self.assertRaisesRegex(SmartTarError, "Unsafe archive path"):
             inspect_archive(archive)
 
-    def test_absolute_symbolic_link_is_rejected(self):
-        archive = self.archive(links=[("bad", "/etc/passwd", tarfile.SYMTYPE)])
-        with self.assertRaisesRegex(SmartTarError, "Unsafe archive link target"):
-            inspect_archive(archive)
+    def test_absolute_symbolic_link_is_never_created(self):
+        archive = self.archive(files=[("app.txt", "text", 0o644)], links=[("bad", "/etc/passwd", tarfile.SYMTYPE)])
+        unpack_checked(inspect_archive(archive), self.root / "output")
+        self.assertEqual([path.name for path in (self.root / "output").iterdir()], ["app.txt"])
 
     def test_dangling_hard_link_is_rejected(self):
         archive = self.archive(links=[("bad", "file", tarfile.LNKTYPE)])

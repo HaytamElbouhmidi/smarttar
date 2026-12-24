@@ -94,31 +94,52 @@ class ArchiveLinkTests(unittest.TestCase):
         output = self.extract(archive)
         self.assertEqual((output / "bundle/target").read_bytes(), b"selected")
 
-    def test_absolute_links_are_rejected(self):
-        for kind in ("symlink", "hardlink"):
-            with self.subTest(kind=kind):
-                archive = self.archive(links=[("bad", "/etc/passwd", kind)])
-                with self.assertRaisesRegex(smarttar.SmartTarError, "Unsafe archive link target"):
+    def test_shortcuts_that_lead_out_or_nowhere_are_left_out(self):
+        """Etcher and other apps ship such links by accident. The rest of the download is fine."""
+        for filename, target in (
+            ("bundle/bad", "/etc/passwd"), ("bundle/bad", "/"), ("bundle/bad", "../../outside"), ("bad", "../outside"), ("bundle/bad", "missing"),
+            ("bundle/bad", "bad"), ("bundle/bad", ".."), ("bundle/bad", "app/child"), ("bundle/bad", "/usr/bin/app"),
+        ):
+            with self.subTest(target=target), tempfile.TemporaryDirectory(dir=self.root) as folder:
+                info = smarttar.inspect_archive(self.archive(files=[("bundle/app", b"app")], links=[(filename, target, "symlink"), ("bundle/good", "app", "symlink")]))
+                output = Path(folder) / "output"
+                smarttar.unpack_checked(info, output)
+                self.assertFalse(os.path.lexists(output / filename))
+                self.assertEqual((output / "bundle/good").read_bytes(), b"app")
+                self.assertEqual(sorted(path.name for path in Path(folder).iterdir()), ["output"])
+
+    def test_link_from_the_computer_of_the_developer_is_repaired(self):
+        archive = self.archive(
+            files=[("Etcher-linux-x64/etcher", b"app"), ("Etcher-linux-x64/lib/data", b"data")],
+            links=[("Etcher-linux-x64/balenaEtcher", "/home/runner/work/out/Etcher-linux-x64/etcher", "symlink"), ("Etcher-linux-x64/data", "/home/runner/work/out/Etcher-linux-x64/lib/data", "symlink")],
+        )
+        output = self.extract(archive)
+        self.assertEqual(os.readlink(output / "Etcher-linux-x64/balenaEtcher"), "etcher")
+        self.assertEqual(os.readlink(output / "Etcher-linux-x64/data"), "lib/data")
+        self.assertEqual((output / "Etcher-linux-x64/data").read_bytes(), b"data")
+
+    def test_files_below_a_link_are_refused_even_when_the_link_leads_nowhere(self):
+        for target in ("/tmp", "../..", "missing"):
+            with self.subTest(target=target):
+                archive = self.archive(files=[("bundle/app", b"app"), ("bundle/alias/overwrite", b"bad")], links=[("bundle/alias", target, "symlink")])
+                with self.assertRaisesRegex(smarttar.SmartTarError, "link parent"):
                     smarttar.inspect_archive(archive)
 
-    def test_outside_relative_symlinks_are_rejected(self):
-        for filename, target in (("bad", "../outside"), ("bundle/bad", "../../outside")):
-            with self.subTest(filename=filename):
-                archive = self.archive(links=[(filename, target, "symlink")])
-                with self.assertRaisesRegex(smarttar.SmartTarError, "escapes"):
-                    smarttar.inspect_archive(archive)
+    def test_absolute_hardlinks_are_rejected(self):
+        archive = self.archive(links=[("bad", "/etc/passwd", "hardlink")])
+        with self.assertRaisesRegex(smarttar.SmartTarError, "Unsafe archive link target"):
+            smarttar.inspect_archive(archive)
 
     def test_hardlink_parent_reference_is_root_relative(self):
         archive = self.archive(files=[("source", b"data")], links=[("bundle/bad", "../source", "hardlink")])
         with self.assertRaisesRegex(smarttar.SmartTarError, "escapes"):
             smarttar.inspect_archive(archive)
 
-    def test_dangling_targets_are_rejected(self):
-        for kind in ("symlink", "hardlink"):
-            with self.subTest(kind=kind):
-                archive = self.archive(links=[("bad", "missing", kind)])
-                with self.assertRaisesRegex(smarttar.SmartTarError, "Dangling"):
-                    smarttar.inspect_archive(archive)
+    def test_dangling_hardlinks_are_rejected(self):
+        """A hard link stands for a real file, so a missing target means that the download is damaged."""
+        archive = self.archive(links=[("bad", "missing", "hardlink")])
+        with self.assertRaisesRegex(smarttar.SmartTarError, "Dangling"):
+            smarttar.inspect_archive(archive)
 
     def test_members_beneath_link_parents_are_rejected(self):
         archive = self.archive(files=[("real/data", b"data"), ("alias/overwrite", b"bad")], links=[("alias", "real", "symlink")])
@@ -130,16 +151,14 @@ class ArchiveLinkTests(unittest.TestCase):
         with self.assertRaisesRegex(smarttar.SmartTarError, "link parent"):
             smarttar.inspect_archive(archive)
 
-    def test_link_chain_cycles_are_rejected(self):
-        for kinds in (("symlink", "symlink"), ("hardlink", "hardlink"), ("symlink", "hardlink")):
-            with self.subTest(kinds=kinds):
-                archive = self.archive(links=[("first", "second", kinds[0]), ("second", "first", kinds[1])])
-                with self.assertRaisesRegex(smarttar.SmartTarError, "Cyclic"):
-                    smarttar.inspect_archive(archive)
-
-    def test_ancestor_directory_link_cycle_is_rejected(self):
-        archive = self.archive(files=[("bundle/data", b"data")], links=[("bundle/up", "..", "symlink")])
-        with self.assertRaisesRegex(smarttar.SmartTarError, "traversal cycle"):
+    def test_link_chain_cycles_never_reach_the_disk(self):
+        output = self.extract(self.archive(files=[("app", b"app")], links=[("first", "second", "symlink"), ("second", "first", "symlink")]))
+        self.assertEqual([path.name for path in output.iterdir()], ["app"])
+        archive = self.archive(links=[("first", "second", "hardlink"), ("second", "first", "hardlink")])
+        with self.assertRaisesRegex(smarttar.SmartTarError, "Cyclic"):
+            smarttar.inspect_archive(archive)
+        archive = self.archive(links=[("first", "second", "symlink"), ("second", "first", "hardlink")])
+        with self.assertRaisesRegex(smarttar.SmartTarError, "Cyclic|Dangling"):
             smarttar.inspect_archive(archive)
 
     def test_mutual_directory_link_cycle_is_rejected(self):
@@ -156,7 +175,7 @@ class ArchiveLinkTests(unittest.TestCase):
             smarttar.inspect_archive(archive)
 
     def test_file_traversal_link_targets_are_rejected(self):
-        for target in ("source/child", "source/../source", "source/", "source/."):
+        for target in ("source/../source", "source/", "source/."):
             with self.subTest(target=target):
                 archive = self.archive(files=[("source", b"data")], links=[("bad", target, "symlink")])
                 with self.assertRaisesRegex(smarttar.SmartTarError, "non-directory"):
@@ -167,11 +186,14 @@ class ArchiveLinkTests(unittest.TestCase):
         with self.assertRaisesRegex(smarttar.SmartTarError, "Unsafe archive link target"):
             smarttar.inspect_archive(archive)
 
-    def test_long_link_chain_is_rejected_even_with_cached_reverse_order(self):
+    def test_long_link_chain_is_cut_off_even_with_cached_reverse_order(self):
         links = [(f"link{index}", "source" if index == 40 else f"link{index + 1}", "symlink") for index in reversed(range(41))]
-        archive = self.archive(files=[("source", b"data")], links=links)
+        output = self.extract(self.archive(files=[("source", b"data")], links=links))
+        self.assertFalse(os.path.lexists(output / "link0"))
+        self.assertEqual((output / "link1").read_bytes(), b"data")
+        links = [(f"link{index}", "source" if index == 40 else f"link{index + 1}", "hardlink") for index in reversed(range(41))]
         with self.assertRaisesRegex(smarttar.SmartTarError, "40 resolutions"):
-            smarttar.inspect_archive(archive)
+            smarttar.inspect_archive(self.archive(files=[("source", b"data")], links=links))
 
     def test_links_are_not_created_until_sha256_is_verified(self):
         archive = self.archive(files=[("source", b"old")], links=[("alias", "source", "symlink"), ("hard", "source", "hardlink")])

@@ -32,7 +32,7 @@ import time
 import urllib.parse
 import zipfile
 import zlib
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
@@ -113,7 +113,7 @@ MAX_TOTAL_METADATA_BYTES = 16 * 1024 * 1024
 MAX_TAR_OVERHEAD_BYTES = 384 * 1024 * 1024
 MAX_ZIP_DIRECTORY_BYTES = 64 * 1024 * 1024
 MAX_DECODER_MEMORY = 1024 * 1024 * 1024
-MAX_CLUE_BYTES = 8 * 1024 * 1024
+MAX_CLUE_BYTES = 16 * 1024 * 1024
 MAX_LINK_STEPS = 5_000_000
 MAX_ICON_BYTES = 4 * 1024 * 1024
 COPY_CHUNK_BYTES = 1024 * 1024
@@ -145,6 +145,10 @@ class SmartTarError(Exception):
     def __init__(self, message: str, hint: str = ""):
         super().__init__(message)
         self.hint = hint
+
+
+class LinkProblem(SmartTarError):
+    """A link in an archive leads nowhere or out of the app's folder."""
 
 
 class Cancelled(SmartTarError):
@@ -371,6 +375,10 @@ PLATFORM_WORD = re.compile(
 SHORT_NAMES = {
     "ide": "IDE", "obs": "OBS", "vlc": "VLC", "gimp": "GIMP", "pdf": "PDF", "vpn": "VPN", "usb": "USB", "3d": "3D",
     "jetbrains": "JetBrains", "ffmpeg": "FFmpeg", "libreoffice": "LibreOffice", "github": "GitHub", "qbittorrent": "qBittorrent",
+    "yt dlp": "yt-dlp", "node": "Node.js", "renpy": "Ren'Py", "reaper": "REAPER", "osu": "osu!", "rpcs3": "RPCS3", "pcsx2": "PCSX2",
+    "onlyoffice": "ONLYOFFICE", "freecad": "FreeCAD", "keepassxc": "KeePassXC", "openttd": "OpenTTD", "vscodium": "VSCodium",
+    "rustdesk": "RustDesk", "gh": "GitHub CLI", "powershell": "PowerShell", "clonehero": "Clone Hero", "devilutionx": "DevilutionX", "dbeaver-ce": "DBeaver",
+    "freetube": "FreeTube", "marktext": "MarkText", "openrct2": "OpenRCT2", "libreelec": "LibreELEC", "wezterm": "WezTerm", "qutebrowser": "qutebrowser",
 }
 GENERIC_NAMES = {"", "app", "apprun", "application", "archive", "bin", "download", "file", "launch", "launcher", "linux", "main", "program", "run", "start", "x64"}
 
@@ -389,16 +397,38 @@ def guess_name(filename: str) -> str:
         words.append(word)
     name = " ".join(words) or name_without_suffix(filename)
     if name == name.lower():
-        name = " ".join(SHORT_NAMES.get(word, word[:1].upper() + word[1:]) for word in name.split(" "))
+        name = SHORT_NAMES.get(name) or " ".join(SHORT_NAMES.get(word, word[:1].upper() + word[1:]) for word in name.split(" "))
     return plain_text(name, 60)
 
 
+def tidy_name(name: str, version: str) -> str:
+    """Leave out words that change with every version, so an update is recognized as the same app."""
+    name = re.sub(r"(?i)\s+(?:Setup|Installer|Portable|AppImage)$", "", name)
+    for number in re.findall(r"(?<!\S)v?(\d+(?:\.\d+)+|\d+$)(?!\S)", name):
+        if f"{version}.".startswith(f"{number}."):
+            name = re.sub(rf"\s+v?{re.escape(number)}(?!\S)", "", name)
+    return SHORT_NAMES.get(name, name)
+
+
 def guess_version(filename: str) -> str:
+    if match := re.match(r"(?i)reaper(\d)(\d\d)(?!\d)", filename):
+        return f"{match[1]}.{match[2]}"  # REAPER leaves out the dot
     text = re.sub(r"(?i)x86[-_]64|x64|amd64|i[3-6]86|arm64|aarch64|glibc[\d.]*|(?:64|32)[-_]?bit|ubuntu[\d.]*|gtk\d|qt\d|linux(?:32|64)", "~", name_without_suffix(filename))
-    match = re.search(r"(?<![A-Za-z0-9])v?(\d+(?:\.\d+)+(?:[-~.]?(?:alpha|beta|rc|pre|dev)[-.]?\d*)?)", text, re.IGNORECASE)
+    match = re.search(r"(?<![A-Za-z0-9])v?(\d+(?:\.\d+)+(?:[-~.]?(?:alpha|beta|rc|pre|dev)(?:[-.]?\d+)?)?)", text, re.IGNORECASE)
     if match is None:
-        match = re.search(r"[-_ ]v?(\d{1,4})(?![A-Za-z0-9.])", text, re.IGNORECASE)
-    return match.group(1) if match else ""
+        match = re.search(r"(?<!\d)(20\d\d[-_](?:0[1-9]|1[0-2])(?:[-_][0-3]\d)?)(?!\d)", text)
+    if match is None:
+        match = re.search(r"[-_ ]v?(20\d{6}|\d{1,4})(?![A-Za-z0-9.])", text, re.IGNORECASE)
+    return match.group(1).replace("_", "-") if match else ""
+
+
+def clean_version(value: str) -> str:
+    """Keep the part of a version that means something to people."""
+    value = re.sub(r"^[vV](?=\d)", "", value.strip()).partition("@")[0]
+    value = re.sub(r"(?:[.+~_-](?:g(?:it)?[0-9a-f]{7,}|glibc[\d.]*|x86_64|amd64)|\+\d+)+$", "", value)
+    if not value[:1].isdigit() or not value.strip("0.") or re.fullmatch(r"(?=\d*[a-f])[0-9a-f]{7,40}", value):
+        return ""  # Not a version, only zeros, or the number of a code change.
+    return plain_text(value, 30)
 
 
 def app_key(name: str) -> str:
@@ -407,6 +437,8 @@ def app_key(name: str) -> str:
 
 
 def version_parts(version: str) -> tuple[int, ...]:
+    if re.match(r"20\d\d-\d\d(?!\d)", version):
+        version = version.replace("-", ".")
     match = re.match(r"v?(\d+(?:\.\d+)*)(?!\w)", version)
     parts = [int(part) for part in match.group(1).split(".")[:8]] if match else []
     while parts and parts[-1] == 0:
@@ -459,8 +491,10 @@ def normalize_member(name: str) -> str:
 
 
 def _link_components(target: str) -> tuple[str, ...]:
-    if not target or target.startswith("/") or any(ord(char) < 32 or 127 <= ord(char) <= 159 or char in "\u2028\u2029" for char in target):
+    if not target or any(ord(char) < 32 or 127 <= ord(char) <= 159 or char in "\u2028\u2029" for char in target):
         raise SmartTarError(f"Unsafe archive link target: {target!r}")
+    if target.startswith("/"):
+        raise LinkProblem(f"Unsafe archive link target: {target!r}")
     if len(target.encode("utf-8", errors="surrogateescape")) > 4096:
         raise SmartTarError("Archive link target exceeds 4096 bytes.")
     parts = tuple(part for part in target.split("/") if part != "")
@@ -505,36 +539,36 @@ def check_structure(entries: list[Entry]) -> dict[str, str]:
                 continue
             if part == "..":
                 if not current:
-                    raise SmartTarError("Archive link target escapes the extraction directory.")
+                    raise LinkProblem("Archive link target escapes the extraction directory.")
                 current.pop()
                 continue
             candidate = "/".join((*current, part))
             node = items.get(candidate)
             if node is None and candidate not in directories:
-                raise SmartTarError(f"Dangling archive link target: {candidate}")
+                raise LinkProblem(f"Dangling archive link target: {candidate}")
             if node is not None and node.link_type:
                 if candidate in active:
-                    raise SmartTarError(f"Cyclic archive link target: {candidate}")
+                    raise LinkProblem(f"Cyclic archive link target: {candidate}")
                 if len(active) >= 40:
-                    raise SmartTarError("Archive link chain exceeds 40 resolutions.")
+                    raise LinkProblem("Archive link chain exceeds 40 resolutions.")
                 if candidate not in resolved_links:
                     base = tuple(current) if node.link_type == "symlink" else ()
                     destination, target_hops = resolve(base + _link_components(node.link_target), active + (candidate,))
                     if node.link_type == "hardlink" and destination in directories:
                         raise SmartTarError(f"Hardlink target is not a regular file: {candidate}")
                     if node.link_target.endswith("/") and destination not in directories:
-                        raise SmartTarError(f"Archive link traverses a non-directory: {candidate}")
+                        raise LinkProblem(f"Archive link traverses a non-directory: {candidate}")
                     resolved_links[candidate] = destination
                     resolved_hops[candidate] = target_hops + 1
                 hops += resolved_hops[candidate]
                 if hops > 40:
-                    raise SmartTarError("Archive link chain exceeds 40 resolutions.")
+                    raise LinkProblem("Archive link chain exceeds 40 resolutions.")
                 destination = resolved_links[candidate]
                 current = [] if destination == "." else destination.split("/")
             else:
                 current.append(part)
             if index < len(parts) - 1 and ("/".join(current) or ".") not in directories:
-                raise SmartTarError(f"Archive link traverses a non-directory: {candidate}")
+                raise LinkProblem(f"Archive link traverses a non-directory: {candidate}")
         return "/".join(current) or ".", hops
 
     for entry in entries:
@@ -564,21 +598,23 @@ def check_structure(entries: list[Entry]) -> dict[str, str]:
                 states[node] = 2
                 stack.pop()
             elif states.get(child) == 1:
-                raise SmartTarError("Archive directory links create a traversal cycle.")
+                raise LinkProblem("Archive directory links create a traversal cycle.")
             elif not states.get(child):
                 states[child] = 1
                 stack.append((child, iter(children.get(child, ()))))
     return resolved_links
 
 
-def package_links(entries: list[Entry]) -> dict[str, str]:
-    """Translate the links in a DEB or RPM package so they work inside one folder.
+def usable_links(entries: list[Entry], package: bool) -> dict[str, str]:
+    """Translate the links in a download so they work inside one folder.
 
-    Packages are written for the whole system, so links such as /opt/App/app are normal.
-    Each link is pointed at the same file inside the package. A link that has no such file is
-    marked with an empty target and is never created.
+    Packages are written for the whole system, so links such as /opt/App/app are normal in them.
+    Other archives sometimes keep links from the computer they were made on. Each link is pointed
+    at the same file inside the download. A link that has no such file is marked with an empty
+    target and is never created.
     """
     items = {entry.path: entry for entry in entries}
+    top = "" if package else _common_folder(entries)
     folders = {"."}
     for entry in entries:
         path = PurePosixPath(entry.path)
@@ -587,11 +623,14 @@ def package_links(entries: list[Entry]) -> dict[str, str]:
             folders.add(entry.path)
     targets = {}
     for entry in entries:
-        if entry.link_type:
+        if entry.link_type and (package or entry.link_type == "symlink"):
             target = entry.link_target
             here = posixpath.dirname(entry.path) if entry.link_type == "symlink" else ""
             if target.startswith("/"):
-                target = posixpath.relpath(posixpath.normpath(target).lstrip("/") or ".", here or ".")
+                target = posixpath.normpath(target).lstrip("/") or "."
+                if top and f"/{top}/" in f"/{target}":
+                    target = f"{top}/" + f"/{target}".split(f"/{top}/", 1)[1]  # The folder where the developer packed the app.
+                target = posixpath.relpath(target, here or ".")
             targets[entry.path] = target
     steps = 0
 
@@ -611,7 +650,7 @@ def package_links(entries: list[Entry]) -> dict[str, str]:
                 continue
             candidate = "/".join((*current, part))
             if candidate in targets:
-                if hops > 20 or not targets[candidate]:
+                if hops >= 40 or not targets[candidate]:
                     return None
                 base = posixpath.dirname(candidate) if items[candidate].link_type == "symlink" else ""
                 found = follow(posixpath.join(base, targets[candidate]), hops + 1)
@@ -639,7 +678,7 @@ def package_links(entries: list[Entry]) -> dict[str, str]:
 
 
 def effective_entries(info: Inspection) -> list[Entry]:
-    """The files that will really be written, after translating the links in a package."""
+    """The files that will really be written, after translating the links."""
     if not info.links:
         return list(info.entries)
     result = []
@@ -710,8 +749,9 @@ def _validated_entry(member: tarfile.TarInfo, seen: set[str], total_bytes: int, 
     if (member.isdir() or link_type) and member.size:
         raise SmartTarError(f"Directory or link member contains unexpected payload: {name}")
     if link_type:
-        # Packages may point at absolute system paths. Those are translated before anything is written.
-        _link_components(member.linkname.lstrip("/") if package else member.linkname)
+        # Links may point at absolute system paths. Those are translated or left out before anything is written.
+        absolute = member.linkname.startswith("/") and (package or link_type == "symlink")
+        _link_components((member.linkname.lstrip("/") or ".") if absolute else member.linkname)
     total_bytes += member.size
     if total_bytes > MAX_EXPANDED_BYTES:
         raise SmartTarError("Archive exceeds the 16 GiB expanded size limit.")
@@ -1105,6 +1145,119 @@ def _deb_part(raw, prefix: str) -> tuple[str, _Section]:
     raise SmartTarError(f"Cannot read archive: the DEB package has no {prefix} part.")
 
 
+class _RpmHeader:
+    """The list of values at the start of an RPM package, such as its name and its files."""
+
+    def __init__(self, raw):
+        position = 96
+        for part in ("signature", "package"):
+            raw.seek(position)
+            lead = raw.read(16)
+            if len(lead) != 16 or lead[:3] != b"\x8e\xad\xe8":
+                raise SmartTarError("Cannot read archive: the RPM package is damaged.")
+            count, size = struct.unpack(">II", lead[8:16])
+            if count > 65536 or size > 64 * 1024 * 1024:
+                raise SmartTarError("Archive metadata exceeds the 16 MiB total limit.")
+            index, self.store = raw.read(16 * count), raw.read(size)
+            if len(index) != 16 * count or len(self.store) != size:
+                raise SmartTarError("Cannot read archive: the RPM package is incomplete.")
+            position += 16 + 16 * count + size
+            position += -position % 8 if part == "signature" else 0
+        self.payload = position
+        self.places = {tag: (kind, offset, count) for tag, kind, offset, count in struct.iter_unpack(">4I", index)}
+
+    def _place(self, tag: int, kinds: tuple[int, ...]) -> tuple[int, int, int]:
+        kind, offset, count = self.places.get(tag, (0, 0, 0))
+        if count > MAX_ENTRIES:
+            raise SmartTarError("Archive exceeds the 100,000 entry limit.")
+        return (kind, offset, count) if kind in kinds else (0, 0, 0)
+
+    def texts(self, tag: int, errors: str = "surrogateescape") -> list[str]:
+        _, offset, count = self._place(tag, (6, 8, 9))
+        return [value.decode("utf-8", errors=errors) for value in self.store[offset:].split(b"\0", count)[:count]] if count else []
+
+    def text(self, tag: int) -> str:
+        return next(iter(self.texts(tag, "replace")), "")
+
+    def numbers(self, tag: int) -> list[int]:
+        kind, offset, count = self._place(tag, (3, 4, 5))
+        return list(struct.unpack_from(f">{count}{'HIQ'[kind - 3]}", self.store, offset)) if count else []
+
+
+class _RpmMembers:
+    """The files in an RPM package that was made with RPM 6.
+
+    The compressed part of these packages only has the contents of the files. Their names, sizes and
+    links are in the header at the start, and bsdtar does not put the two together.
+    """
+
+    def __init__(self, header: _RpmHeader, plain):
+        self.source = _ExpandedReader(plain)
+        self.position = self.left = 0
+        names, folders, places = header.texts(1117), header.texts(1118), header.numbers(1116)
+        self.modes, self.sizes = header.numbers(1030), header.numbers(5008)
+        self.targets, flags = header.texts(1036) or [""] * len(names), header.numbers(1037) or [0] * len(names)
+        inodes = list(zip(header.numbers(1095), header.numbers(1096))) or [(0, 0)] * len(names)
+        lists = (places, self.modes, self.sizes, self.targets, flags, inodes)
+        if any(len(values) != len(names) for values in lists) or any(place >= len(folders) for place in places):
+            raise SmartTarError("Cannot read archive: the RPM package is damaged.")
+        self.names = [(folders[place] + name).lstrip("/") for place, name in zip(places, names)]
+        # Names with the same inode belong to one file, and its contents follow the last of them.
+        # A package can also announce files that it does not hold. Those have the flag 64.
+        shared = [inode[1] > 0 and stat.S_ISREG(mode) and not flag & 64 for inode, mode, flag in zip(inodes, self.modes, flags)]
+        last = {inode: number for number, inode in enumerate(inodes) if shared[number]}
+        self.holder = [last[inode] if shared[number] else number for number, inode in enumerate(inodes)]
+
+    def _take(self, size: int) -> bytes:
+        parts, missing = [], size
+        while missing:
+            parts.append(self.source.read(min(missing, COPY_CHUNK_BYTES)))
+            if not parts[-1]:
+                raise EOFError("the RPM package is incomplete.")
+            missing -= len(parts[-1])
+        self.position += size
+        return b"".join(parts)
+
+    def read(self, size=-1) -> bytes:
+        """Read on in the contents of the current file."""
+        data = self._take(self.left if size < 0 else min(size, self.left))
+        self.left -= len(data)
+        return data
+
+    def __iter__(self):
+        while True:
+            while self.left:
+                self.read(COPY_CHUNK_BYTES)
+            self._take(-self.position % 4)
+            start = self._take(14)
+            if start.startswith(b"070701"):
+                break  # The end of the list looks like an entry of a normal cpio archive.
+            number = int(start[6:], 16) if re.fullmatch(rb"07070X[0-9A-Fa-f]{8}", start) else len(self.names)
+            if number >= len(self.names):
+                raise SmartTarError("Cannot read archive: the RPM package is damaged.")
+            self._take(-self.position % 4)
+            member = _MadeUpMember(self.names[number])
+            mode = self.modes[number]
+            member.mode = mode & 0o777
+            if stat.S_ISLNK(mode):
+                member.type, member.linkname = tarfile.SYMTYPE, self.targets[number]
+                self.left = len(member.linkname.encode("utf-8", errors="surrogateescape"))
+            elif stat.S_ISDIR(mode):
+                member.type = tarfile.DIRTYPE
+            elif not stat.S_ISREG(mode):
+                raise SmartTarError(f"Unsupported sparse or special archive member: {member.name!r}")
+            elif self.holder[number] != number:
+                member.type, member.linkname = tarfile.LNKTYPE, self.names[self.holder[number]]
+            else:
+                member.size = self.left = self.sizes[number]
+            yield member
+        while self.source.read(COPY_CHUNK_BYTES):
+            pass
+
+    def extractfile(self, member):
+        return nullcontext(self)
+
+
 @contextmanager
 def _tar_members(source, *, drain: bool = True):
     expanded = _ExpandedReader(source)
@@ -1151,6 +1304,12 @@ def _open_archive(path: Path, progress=None):
             with _decompressed(compression, watched) as plain, _tar_members(plain) as archive:
                 yield archive, identity, container
             identity.finish()
+        elif container == "rpm" and (header := _RpmHeader(raw)).numbers(5008):
+            section = _Section(raw, header.payload, details.st_size - header.payload)
+            watched = _HashingReader(section, progress, details.st_size)
+            with _decompressed(header.text(1125), watched) as plain:
+                yield _RpmMembers(header, plain), identity, container
+            identity.finish()
         elif container in ("rpm", "7z", "rar", "other-archive"):
             if shutil.which("bsdtar") is None:
                 raise SmartTarError(
@@ -1175,7 +1334,7 @@ def _open_archive(path: Path, progress=None):
 SKIPPED_FOLDERS = {"lib", "lib64", "plugins", "libexec"}
 PROGRAM_SUFFIXES = {"", ".x86_64", ".x64", ".x86", ".amd64", ".appimage", ".bin", ".run", ".elf", ".linux", ".sh"}
 HELPER_NAME = re.compile(
-    r"(?:chrome[-_]sandbox|\w*crashpad[-_]?\w*|crash\w*|minidump[-_]?\w*|\w*update[rd]?|uninstall\w*|pingsender|plugin-container|"
+    r"(?:chrome[-_]sandbox|chromedriver|\w+_shell|createdump|[\w-]*[-_]tunnel|\w*crashpad[-_]?\w*|crash\w*|minidump[-_]?\w*|\w*update[rd]?|uninstall\w*|pingsender|plugin-container|"
     r"glxtest|vaapitest|v4l2test|nmhproxy|default-browser-agent|fsnotifier\w*|restarter|repair|java|javaw|jspawnhelper|jexec|"
     r"python[\d.]*|node|npm|npx|ffmpeg|ffprobe|7z[az]*|unzip|curl|wget|aria2c?|xdg-\w+|\w*sandbox|\w*helper|\w*daemon|"
     r"qtwebengineprocess|esbuild|rg|bwrap|gdb|gdbserver|lldb\S*|clangd?|gcc|ld|make|cmake)",
@@ -1192,6 +1351,7 @@ PACKAGE_ARCHITECTURES = {
     "amd64": "x86_64", "x86_64": "x86_64", "arm64": "aarch64", "aarch64": "aarch64", "armhf": "armv7l", "armv7hl": "armv7l",
     "armv7h": "armv7l", "i386": "i686", "i686": "i686", "riscv64": "riscv64",
 }
+JAVA_NAME = re.compile(r"(?i)jdk|jre|corretto|temurin|zulu|graalvm|semeru|liberica|sapmachine")
 ELF_MACHINES = {(3, 1): "i686", (62, 2): "x86_64", (40, 1): "armv7l", (183, 2): "aarch64", (243, 2): "riscv64"}
 SHELLS = {"sh", "bash", "dash", "zsh", "ksh"}
 
@@ -1226,7 +1386,7 @@ def is_installer(path: str) -> bool:
 
 def is_library(path: PurePosixPath) -> bool:
     filename = path.name.lower()
-    return filename.endswith((".so", ".a", ".o", ".ko", ".dll")) or ".so." in filename
+    return filename.endswith((".so", ".a", ".o", ".ko", ".dll", ".node")) or ".so." in filename
 
 
 class _Clues:
@@ -1237,6 +1397,7 @@ class _Clues:
         self.budget = MAX_CLUE_BYTES
         self.programs: dict[str, Program] = {}
         self.unmarked: dict[str, Program] = {}
+        self.unusual: dict[str, Program] = {}  # Programs in the main folder with neither a permission nor a usual name
         self.any_marked = False
         self.desktop_files: list[tuple[str, dict[str, str]]] = []
         self.texts: dict[str, bytes] = {}
@@ -1246,8 +1407,8 @@ class _Clues:
         name = path.name.lower()
         self.any_marked = self.any_marked or entry.executable
         limit = 0
-        if name == "product-info.json":
-            limit = 256 * 1024
+        if name == "product-info.json" and entry.path.count("/") <= 1:
+            limit = 4 * 1024 * 1024
         elif name == "build.txt":
             limit = 4096
         elif name.endswith(".desktop"):
@@ -1270,7 +1431,7 @@ class _Clues:
                 self.texts[entry.path] = contents
             return
         plain_name = path.suffix.lower() in PROGRAM_SUFFIXES or re.fullmatch(r"\.\d+\w*", path.suffix) is not None
-        if is_library(path) or not (entry.executable or plain_name) or entry.size < 4:
+        if is_library(path) or not (entry.executable or plain_name or entry.path.count("/") <= 1) or entry.size < 4:
             return
         with members.extractfile(member) as stream:
             header = stream.read(64)
@@ -1283,7 +1444,16 @@ class _Clues:
             return
         kind, detail = found
         program = Program(entry.path, kind, detail if kind == "elf" else "", text)
-        (self.programs if entry.executable else self.unmarked)[entry.path] = program
+        (self.programs if entry.executable else self.unmarked if plain_name else self.unusual)[entry.path] = program
+
+    def add_second_names(self, entries: list[Entry]) -> None:
+        """A hard link is a second name for the same program. Some programs act by the name they are started with."""
+        for entry in entries:
+            if entry.link_type == "hardlink":
+                target = posixpath.normpath(entry.link_target).lstrip("/")
+                for programs in (self.programs, self.unmarked):
+                    if target in programs:
+                        programs[entry.path] = dataclasses.replace(programs[target], path=entry.path)
 
 
 def parse_desktop_entry(text: str) -> dict[str, str]:
@@ -1341,11 +1511,13 @@ def launch_arguments(value: str) -> tuple[str, ...]:
     words = split_exec(value)
     program = exec_program(value)
     words = words[words.index(program) + 1:] if program in words else []
+    # The desktop fills in %c and %k with a name. Without it, the option in front makes no sense.
+    words = [word for word, after in zip(words, [*words[1:], ""]) if not (after in ("%c", "%k") and word.startswith("-"))]
     files = [word for word in words if word in ("%f", "%F", "%u", "%U")][:1]
     options = [word for word in words if not word.startswith("%")]
-    if len(options) > 8 or not all(re.fullmatch(r"--?[A-Za-z0-9][A-Za-z0-9._-]*(?:=[A-Za-z0-9._:/@,+-]*)?", word) for word in options):
-        options = []  # Anything unusual was written for another place, so only keep the way files are passed.
-    return tuple(option for option in options if option != "--no-sandbox") + tuple(files)
+    if len(options) > 8 or not all(re.fullmatch(r"--|--?[A-Za-z0-9][A-Za-z0-9._-]*(?:=[A-Za-z0-9._:/@,+-]*)?", word) for word in options):
+        return tuple(files)  # Anything unusual was written for another place, so only keep the way files are passed.
+    return tuple(word for word in dict.fromkeys(words) if word in files or not word.startswith("%") and word != "--no-sandbox")
 
 
 def _common_folder(entries: list[Entry]) -> str:
@@ -1391,8 +1563,9 @@ def _desktop_programs(clues: _Clues, programs: dict[str, Program], links: dict[s
             named = [name for name in by_name if re.search(rf"(?<![\w.-]){re.escape(name)}(?![\w.-])", fields["Exec"])]
             base = max(named, key=len, default="")
         if not found and base:
-            linked = [follow(path) for path in items if posixpath.basename(path) == base and items[path].link_type]
+            linked = [follow(path) for path in items if posixpath.basename(path) == base and items[path].link_type == "symlink"]
             options = [path for path in (*by_name.get(base, ()), *linked) if path in programs]
+            options = options or [path for path in programs if app_key(posixpath.basename(path)) == app_key(base)]
             found = min(options, key=lambda path: (path.count("/"), path), default="")
         if found:
             matches.setdefault(found, fields)
@@ -1406,11 +1579,14 @@ def _script_target(program: Program, programs: dict[str, Program], entries: list
     clear, or None when the script needs the package to be installed system-wide.
     """
     folders = {posixpath.dirname(entry.path) for entry in entries if not entry.directory}
-    own = [path for path in re.findall(r"(?<![\w$}/.])/((?:opt|usr)/[\w.+/-]+)", program.text) if path in programs or path in folders or posixpath.dirname(path) in folders]
+    text = program.text
+    for name, folder in re.findall(r"""(?m)^\s*(?:export\s+|readonly\s+)?([A-Za-z_]\w*)=["']?(/(?:opt|usr)/[\w.+/-]+)["']?\s*$""", text):
+        text = re.sub(rf"\$(?:{name}\b|\{{{name}\}})", folder, text)  # APP=/opt/App and later $APP/app
+    own = [path for path in re.findall(r"(?<![\w$}/.])/((?:opt|usr)/[\w.+/-]+)", text) if path in programs or path in folders or posixpath.dirname(path) in folders]
     own = [path for path in own if path not in ("usr/bin", "usr/lib", "usr/share") and posixpath.dirname(path) not in ("usr/bin", "bin")]
     if not own:
         return program.path
-    if re.search(r"readlink|realpath|dirname|BASH_SOURCE", program.text) and not any(path in programs for path in own):
+    if re.search(r"readlink|realpath|dirname|BASH_SOURCE", text) and not any(path in programs for path in own):
         return program.path
     started = [path for path in dict.fromkeys(own) if path in programs and programs[path].kind == "elf"]
     return started[0] if len(started) == 1 else None
@@ -1434,9 +1610,10 @@ def _package_programs(matches: dict[str, dict[str, str]], programs: dict[str, Pr
     return list(dict.fromkeys(result))
 
 
-def _rank_programs(programs: dict[str, Program], matches: dict[str, dict[str, str]], top: str, names: set[str]) -> tuple[list[str], list[int]]:
+def _rank_programs(programs: dict[str, Program], matches: dict[str, dict[str, str]], top: str, names: set[str], front: set[str]) -> tuple[list[str], list[int]]:
     """Put the most likely app first and return the scores, so close calls can be left to the person."""
     keys = {app_key(name) for name in names} - {""}
+    host = host_architecture()
     scores = {}
     for path, program in programs.items():
         inner = path[len(top) + 1:] if top and path.startswith(top + "/") else path
@@ -1453,6 +1630,8 @@ def _rank_programs(programs: dict[str, Program], matches: dict[str, dict[str, st
         depth = inner.count("/")
         score += 30 if depth == 0 else 22 if depth == 1 and inner.startswith("bin/") else -10 * depth
         score += 0 if program.kind == "script" else 4
+        score += 20 if path in front else 0
+        score -= 40 if program.architecture not in ("", host) else 0  # Ventoy also brings programs for old 32-bit computers.
         # Helpers never win, unless the download is named after them, as with ffmpeg or node.
         score -= 80 if HELPER_NAME.fullmatch(re.sub(r"\.\w+$", "", base)) and stem not in keys else 0
         scores[path] = score
@@ -1481,6 +1660,24 @@ def _start_scripts(clues: _Clues, programs: dict[str, Program], matches: dict[st
             elif any(other.kind == "elf" and posixpath.basename(other.path) in program.text and app_key(posixpath.basename(other.path)).startswith(app_key(stem)) for other in programs.values()):
                 accepted[path] = program  # Unreal games start with MyGame.sh, which runs a program deep inside.
     return accepted
+
+
+def _front_script(program: str, programs: dict[str, Program], top: str) -> str:
+    """Find a script in the main folder that prepares things and then starts a program deeper inside.
+
+    SuperTuxKart, for example, only finds its own libraries when it is started with run_game.sh.
+    """
+    inner = program.removeprefix(top + "/") if top else program
+    if "/" not in inner:
+        # DevilutionX has devilutionx.sh next to devilutionx, which sets up the libraries first.
+        script = programs.get(program + ".sh")
+        return script.path if script is not None and "LD_LIBRARY_PATH" in script.text and inner in script.text else ""
+    found = [
+        path for path, script in programs.items()
+        if script.kind == "script" and posixpath.dirname(path) == top and not is_installer(path) and re.search(rf"(?<![\w-]){re.escape(inner)}(?![\w/.-])", script.text)
+    ]
+    usual = [path for path in found if re.match(r"(?i)(?:run|start|launch|play)(?![a-z])", posixpath.basename(path))]
+    return min(usual or (found if len(found) == 1 else []), key=len, default="")
 
 
 def _product_info(clues: _Clues) -> tuple[dict[str, dict], set[str]]:
@@ -1569,24 +1766,35 @@ def _jetbrains_facts(products: dict[str, dict], programs: dict[str, Program]) ->
             relative = launch.get("launcherPath") if _launch_fits(launch) else None
             if isinstance(relative, str) and re.fullmatch(r"bin/[A-Za-z0-9_-]+(?:\.sh)?", relative) and str(root / relative) in programs:
                 icon = product.get("svgIconPath")
+                # Android Studio shows people the version from the name of its settings folder, such as 2026.2.3.
+                shown = re.search(r"\d+(?:\.\d+)+$", str(product.get("dataDirectoryName") or "")) if product.get("productCode") == "AI" else None
                 return str(root / relative), {
-                    "name": plain_text(product.get("name") or "", 60), "version": plain_text(product.get("version") or "", 30),
-                    "wm_class": plain_text(launch.get("startupWmClass") or "", 60),
+                    "name": plain_text(product.get("name") or "", 60), "version": shown[0] if shown else clean_version(str(product.get("version") or "")),
+                    "wm_class": plain_text(launch.get("startupWmClass") or "", 60), "categories": "Development;IDE;",
                     "icon": str(root / icon) if isinstance(icon, str) and ".." not in icon else "",
                 }
     return "", {}
 
 
-def _app_facts(clues: _Clues, program: str) -> dict[str, str]:
-    """Read names and versions that some apps store next to their program."""
+FIREFOX_EDITIONS = {
+    "firefox-aurora": "Firefox Developer Edition", "firefox-devedition": "Firefox Developer Edition", "firefox-dev": "Firefox Developer Edition",
+    "firefox-nightly": "Firefox Nightly", "firefox-beta": "Firefox Beta", "firefox-esr": "Firefox ESR", "zen": "Zen Browser",
+}
+
+
+def _app_facts(clues: _Clues, program: str, entries: list[Entry]) -> dict[str, str]:
+    """Read names and versions that some apps store next to their program, and notice web browsers and games."""
     folder = posixpath.dirname(program)
     base = app_key(posixpath.basename(program))
+    paths = {entry.path for entry in entries}
+    facts = {}
     contents = clues.texts.get(posixpath.join(folder, "application.ini"))
     if contents is not None:
         # Firefox, Thunderbird, Zotero and browsers based on Firefox
         fields = dict(re.findall(r"(?m)^(Name|Version|RemotingName)=(.*)$", contents.decode("utf-8", errors="replace").split("[Gecko]")[0]))
         if app_key(fields.get("Name", "")) == base:
-            return {"name": plain_text(fields["Name"], 60), "version": plain_text(fields.get("Version", ""), 30), "wm_class": plain_text(fields.get("RemotingName", ""), 60)}
+            edition = FIREFOX_EDITIONS.get(fields.get("RemotingName", ""), fields["Name"])
+            facts = {"name": plain_text(edition, 60), "version": clean_version(fields.get("Version", "")), "wm_class": plain_text(fields.get("RemotingName", ""), 60)}
     contents = clues.texts.get(posixpath.join(folder, "resources/app/product.json"))
     if contents is not None:
         # Visual Studio Code and editors based on it
@@ -1595,11 +1803,16 @@ def _app_facts(clues: _Clues, program: str) -> dict[str, str]:
         except (ValueError, UnicodeError, RecursionError):
             product = None
         if isinstance(product, dict) and isinstance(product.get("nameLong"), str):
-            return {
-                "name": plain_text(product["nameLong"], 60), "version": plain_text(product.get("version") or "", 30),
-                "wm_class": plain_text(product.get("nameShort") or "", 60),
+            facts = {
+                "name": plain_text(product["nameLong"], 60), "version": clean_version(str(product.get("version") or "")),
+                "wm_class": plain_text(product.get("nameShort") or "", 60), "categories": "Development;IDE;",
+                "mime_types": "application/x-code-workspace;inode/directory;", "arguments": "%F",
             }
-    return {}
+    if any(posixpath.join(folder, name) in paths for name in ("browser/omni.ja", "product_logo_48.png")):
+        facts.update(categories="Network;WebBrowser;", mime_types=WEB_TYPES, arguments="%U")
+    elif any(GAME_FILE.search(path) for path in paths):
+        facts["categories"] = "Game;"
+    return facts
 
 
 def _other_systems(entries: list[Entry], top: str) -> str:
@@ -1656,6 +1869,7 @@ def inspect_archive(archive: Path, progress=None) -> Inspection:
                 entries.append(entry)
                 if member.isfile():
                     clues.look_at(entry, member, members)
+            clues.add_second_names(entries)
             facts = _package_facts(archive, container, clues)
     except (OSError, *DECODE_ERRORS) as exc:
         raise SmartTarError(f"Cannot read archive: {exc}") from exc
@@ -1664,11 +1878,18 @@ def inspect_archive(archive: Path, progress=None) -> Inspection:
         raise SmartTarError("Archive contains no installable or extractable files.")
     info = Inspection(
         archive, tuple(entries), "files", (), total_bytes, identity.digest.hexdigest() if identity.digest else "",
-        container=container, fingerprint=getattr(identity, "fingerprint", ()), links=package_links(entries) if package else {},
+        container=container, fingerprint=getattr(identity, "fingerprint", ()), links=usable_links(entries, True) if package else {},
         desktop_files=tuple(clues.desktop_files), facts=facts,
     )
-    check_structure(effective_entries(info))
-    return dataclasses.replace(info, **_classify(info, clues))
+    try:
+        leads_to = check_structure(effective_entries(info))
+    except LinkProblem:
+        if package:
+            raise
+        # Links that lead nowhere or out of the download are left out. The app itself does not need them.
+        info = dataclasses.replace(info, links=usable_links(entries, False))
+        leads_to = check_structure(effective_entries(info))
+    return dataclasses.replace(info, **_classify(info, clues, leads_to))
 
 
 def _package_facts(archive: Path, container: str, clues: _Clues) -> dict[str, str]:
@@ -1686,7 +1907,16 @@ def _package_facts(archive: Path, container: str, clues: _Clues) -> dict[str, st
     }
 
 
-def _classify(info: Inspection, clues: _Clues) -> dict:
+def _forgotten_programs(clues: _Clues, top: str, runnable: set[str]) -> dict[str, Program]:
+    """Find a start file that its developer forgot to mark as a program. The menu file names it."""
+    wanted = {posixpath.basename(exec_program(fields["Exec"])) for path, fields in clues.desktop_files if path.count("/") <= (1 if top else 0)}
+    return {
+        path: program for path, program in (*clues.unmarked.items(), *clues.unusual.items())
+        if posixpath.basename(path) in wanted and posixpath.dirname(path) == top and (program.kind == "script" or program.architecture in runnable) and not is_installer(path)
+    }
+
+
+def _classify(info: Inspection, clues: _Clues, leads_to: dict[str, str]) -> dict:
     """Decide what a download is and which program starts the app."""
     entries = list(info.entries)
     names = {entry.path.lower() for entry in entries if not entry.directory}
@@ -1721,9 +1951,15 @@ def _classify(info: Inspection, clues: _Clues) -> dict:
         return {"kind": "java"}
     if "pkgbuild" in basenames:
         return {"kind": "pkgbuild"}
+    if posixpath.join(top, "bin/java") in programs and JAVA_NAME.search(f"{info.archive.name} {top}"):
+        return {"kind": "java-itself"}
     if "compatibilitytool.vdf" in basenames:
         return {"kind": "steam-tool"}
 
+    if clues.any_marked:
+        forgotten = _forgotten_programs(clues, top, runnable)
+        fitting.update(forgotten)
+        raised = frozenset(forgotten)
     installers = [path for path, program in fitting.items() if is_installer(path) and path.count("/") <= 2]
     elf = {
         path: program for path, program in fitting.items()
@@ -1736,14 +1972,24 @@ def _classify(info: Inspection, clues: _Clues) -> dict:
         and program.text.split("\n", 1)[0] in {"#!/bin/sh", "#!/bin/bash", "#!/usr/bin/env sh", "#!/usr/bin/env bash"}
     }
     studio, studio_launchers = android_studio_launchers(entries, list(elf), products, builds, shell_starts)
-    if studio:
-        return {"kind": "android-studio", "binaries": tuple(studio_launchers)}
-
     chosen, facts = _jetbrains_facts(products, fitting)
+    if studio:
+        return {"kind": "android-studio", "binaries": tuple(studio_launchers), "facts": facts if chosen in studio_launchers else {}}
     if chosen:
         return {"kind": "portable", "binaries": (chosen,), "facts": facts, "make_executable": raised}
     guesses = {guess_name(info.archive.name), guess_name(top)} if top else {guess_name(info.archive.name)}
+    for path, contents in clues.texts.items():
+        # Editors based on Visual Studio Code say what their program is called.
+        if path.endswith("resources/app/product.json") and (found := re.search(rb'"applicationName"\s*:\s*"([\w.-]{1,40})"', contents)):
+            guesses.add(found[1].decode())
     matches = _desktop_programs(clues, fitting, info.links, entries)
+    for path in [path for path in matches if fitting[path].kind == "script"]:
+        # Some archives hold a script for the whole system that starts the app from /opt.
+        target = _script_target(fitting[path], fitting, entries)
+        if target != path:
+            fields = matches.pop(path)
+            if target:
+                matches.setdefault(target, fields)
     main_files = {name[len(top) + 1:] if top and name.startswith(top.lower() + "/") else name for name in names}
     candidates = {**elf, **{path: fitting[path] for path in matches}, **_start_scripts(clues, fitting, matches, top, guesses, entries)}
     if not candidates and clues.any_marked:
@@ -1754,12 +2000,22 @@ def _classify(info: Inspection, clues: _Clues) -> dict:
         }
         raised = frozenset(candidates)
     if candidates:
-        ranked, scores = _rank_programs(candidates, matches, top, guesses)
+        # A link in the main folder shows which program its developer had in mind.
+        front = {target for path, target in leads_to.items() if posixpath.dirname(path) == top}
+        ranked, scores = _rank_programs(candidates, matches, top, guesses, front)
         # Source code sometimes holds small test programs. Those do not make it an app.
         if scores[0] >= 20 or not main_files.intersection(SOURCE_FILES):
+            facts = _app_facts(clues, ranked[0], entries)
+            # The same name in another folder, such as calibre and bin/calibre, is not a real second choice.
+            stems = [app_key(posixpath.basename(path).removesuffix(".sh")) for path in ranked]
+            rivals = [score for stem, score in zip(stems[1:], scores[1:]) if score == scores[0] or stem != stems[0]]
+            script = _front_script(ranked[0], fitting, top)
+            if script:
+                facts["starts"] = ranked[0]
+                ranked = [script, *(path for path in ranked if path != script)]
             return {
-                "kind": "portable", "binaries": tuple(ranked), "certain": len(scores) < 2 or scores[0] - scores[1] >= 10,
-                "facts": _app_facts(clues, ranked[0]), "make_executable": raised,
+                "kind": "portable", "binaries": tuple(ranked), "certain": not rivals or scores[0] - rivals[0] >= 10,
+                "facts": facts, "make_executable": raised,
             }
 
     if not main_files.intersection(SOURCE_FILES):
@@ -1780,7 +2036,9 @@ def _classify(info: Inspection, clues: _Clues) -> dict:
         return {"kind": "source"} if source else {"kind": "install-script", "nested": (installers[0],)}
     if basenames.intersection(SOURCE_FILES):
         return {"kind": "source"}
-    return {"kind": "theme" if _is_theme(main_files) else "files"}
+    fonts = sum(name.endswith((".ttf", ".otf", ".ttc")) for name in main_files)
+    papers = sum(name.endswith((".txt", ".md", ".html", ".pdf", ".rtf")) for name in main_files)
+    return {"kind": "theme" if _is_theme(main_files) else "fonts" if fonts and fonts * 2 >= len(main_files) - papers else "files"}
 
 
 def _is_theme(names: set[str]) -> bool:
@@ -1806,50 +2064,140 @@ def vote_name(filename: str, top: str, program: str) -> str:
     return from_file
 
 
+def started_program(info: Inspection, candidate: str) -> str:
+    """The program that really runs. For a start script such as run_game.sh, this is the game behind it."""
+    return info.facts.get("starts", candidate) if candidate == info.binaries[0] else candidate
+
+
+def _menu_file(info: Inspection, candidate: str) -> tuple[str, dict[str, str]]:
+    """Find the menu file in a download that belongs to a program. Returns its path and its contents."""
+    base = posixpath.basename(started_program(info, candidate))
+    names = {base, posixpath.basename(candidate)} | {
+        posixpath.basename(entry.path) for entry in info.entries
+        if entry.link_type and posixpath.basename(info.links.get(entry.path, entry.link_target)) == base
+    }
+    shown = [(path, fields) for path, fields in info.desktop_files if fields.get("NoDisplay", "").lower() != "true" and fields.get("Type", "Application") == "Application"]
+    for path, fields in shown:
+        command = posixpath.basename(exec_program(fields["Exec"]))
+        if command in names or (command in SHELLS and base in fields["Exec"]):
+            return path, fields
+    for path, fields in shown:
+        if app_key(posixpath.basename(exec_program(fields["Exec"]))) == app_key(base):
+            return path, fields
+    if shown and info.container in ("deb", "rpm") and len(info.binaries) == 1:
+        return shown[0]
+    # A single menu file in the usual place describes the app, even when it starts it in another way.
+    if len(shown) == 1 and candidate == info.binaries[0] and re.search(r"^(?:[^/]+/)?[^/]+$|(?:^|/)share/applications/[^/]+$", shown[0][0]):
+        others = {posixpath.basename(path) for path in info.binaries[1:]}
+        if posixpath.basename(exec_program(shown[0][1]["Exec"])) not in others:
+            return shown[0]
+    return "", {}
+
+
+def window_name(menu_file: str, program: str = "") -> str:
+    """Guess the name that an app gives its windows, so the taskbar shows them with the right icon."""
+    stem = posixpath.basename(menu_file).removesuffix(".desktop") or re.sub(r"(?i)\.(?:sh|bin|run|x86_64|x64|appimage)$", "", posixpath.basename(program))
+    if not menu_file and re.search(r"\d\.\d", stem):
+        stem = guess_name(stem)
+    return stem if re.fullmatch(r"[\w.-]{2,80}", stem) else ""
+
+
+def _menu_arguments(command: str, base: str) -> tuple[str, ...]:
+    """The options from an app's own menu file, also when it starts the app through a small shell command."""
+    if posixpath.basename(exec_program(command)) in SHELLS:
+        words = " ".join(split_exec(command)[1:])
+        command = "program " + words.rpartition(base)[2].lstrip("\"' ") if base in words else ""
+    return launch_arguments(command)
+
+
 def app_details(info: Inspection, candidate: str) -> AppDetails:
     """Work out the name, version, icon and menu details for the chosen program."""
     top = _common_folder(list(info.entries))
     package = info.container in ("deb", "rpm")
-    matched = {}
-    base = posixpath.basename(candidate)
-    for _, fields in info.desktop_files:
-        if fields.get("NoDisplay", "").lower() == "true":
-            continue
-        command = posixpath.basename(exec_program(fields["Exec"]))
-        links = {posixpath.basename(entry.path) for entry in info.entries if entry.link_type and posixpath.basename(info.links.get(entry.path, entry.link_target)) == base}
-        if command in {base, *links} or (command in SHELLS and base in fields["Exec"]) or (package and len(info.binaries) == 1):
-            matched = fields
-            break
+    started = started_program(info, candidate)
+    base = posixpath.basename(started)
+    menu_file, matched = _menu_file(info, candidate)
     facts = info.facts
+    # The website and the name of the download show the version that people know. Waterfox, for example, holds the version of its engine inside.
+    version = guess_version("" if package else info.archive.name)
+    if "." not in version:
+        version = clean_version(facts.get("version", "")) or version or guess_version(info.archive.name) or guess_version(top)
     name = plain_text(facts.get("name", ""), 60) if not package else ""
     if info.kind == "android-studio":
         name = "Android Studio"
     if not name:
-        name = re.sub(r"\s+(?:Setup|Installer)$", "", plain_text(matched.get("Name", ""), 60))
+        name = tidy_name(plain_text(matched.get("Name", ""), 60), version)
     if not name or re.search(r"[{}@$<>]", name):
-        name = plain_text(facts.get("name", ""), 60) or vote_name(info.archive.name, top, candidate)
+        name = plain_text(facts.get("name", ""), 60) or vote_name(info.archive.name, top, started)
     sizes = {entry.path: entry.size for entry in info.entries if not entry.directory}
-    return AppDetails(
-        name=name,
-        version=plain_text(facts.get("version", ""), 30) or guess_version(info.archive.name) or guess_version(top),
+    known = known_details(name)
+    # ZoomLauncher only opens the program zoom next to it, so the windows have that name.
+    behind = next((path for path in info.binaries if posixpath.dirname(path) == posixpath.dirname(started) and f"{posixpath.basename(path)}launcher".lower() == base.lower()), started)
+    details = AppDetails(
+        name=name, version=version,
         comment=plain_text(matched.get("Comment", "") or facts.get("comment", ""), 120),
-        categories=clean_categories(matched.get("Categories", "")),
-        wm_class=plain_text(matched.get("StartupWMClass", "") or facts.get("wm_class", ""), 80),
+        categories=clean_categories(matched.get("Categories", "") or known.categories or facts.get("categories", "")),
+        wm_class=plain_text(matched.get("StartupWMClass", "") or facts.get("wm_class", "") or window_name(menu_file, behind), 80),
         mime_types=clean_mime_types(matched.get("MimeType", "")),
-        arguments=launch_arguments(matched["Exec"]) if matched and posixpath.basename(exec_program(matched["Exec"])) not in SHELLS else (),
-        terminal=matched.get("Terminal", "").lower() == "true",
-        icon=facts.get("icon") if facts.get("icon") in sizes else choose_icon(sizes, matched.get("Icon", ""), candidate, name),
+        arguments=_menu_arguments(matched["Exec"], base) if matched else (),
+        terminal=matched.get("Terminal", "").lower() == "true" or known.terminal,
+        icon=facts.get("icon") if facts.get("icon") in sizes else choose_icon(sizes, matched.get("Icon", ""), started, name),
     )
+    if not matched:
+        types, option = (facts["mime_types"], facts["arguments"]) if facts.get("mime_types") else (known.mime_types, "".join(known.arguments))
+        details = dataclasses.replace(details, mime_types=clean_mime_types(types), arguments=(option,) if option else ())
+    return details
+
+
+# Popular downloads that come without a complete menu file. The menu shows them in the right section, and
+# web browsers and similar apps can be chosen for links.
+WEB_TYPES = "text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;"
+KNOWN_SECTIONS = {
+    "Network;WebBrowser;": "firefox librewolf waterfox floorp zen brave bravebrowser chromium ungoogledchromium vivaldi palemoon thorium helium opera",
+    "Network;Email;": "thunderbird betterbird",
+    "Network;InstantMessaging;": "telegram discord vesktop legcord signal element slack session ferdium",
+    "Network;VideoConference;": "zoom",
+    "Network;": "localsend filezilla rustdesk anydesk parsec moonlight nicotine jdownloader",
+    "Office;": "obsidian zotero joplin logseq onlyoffice libreoffice notion anytype calibre",
+    "Development;IDE;": "androidstudio arduinoide arduino processing eclipse netbeans zed vscodium cursor windsurf thonny lapce helix",
+    "Development;": "jetbrainstoolbox postman insomnia bruno dbeaver ghidra godot godotmono unityhub renpy nodejs githubdesktop gitkraken defold",
+    "Game;": "minecraftlauncher minecraft prismlauncher multimc atlauncher gdlauncher modrinthapp curseforge runelite mindustry heroic heroicgameslauncher "
+             "itch lutris retroarch rpcs3 pcsx2 ppsspp cemu dolphin duckstation melonds mgba ryujinx xemu osu openrct2 unciv devilutionx hytale vintagestory factorio",
+    "Graphics;": "blender krita gimp inkscape aseprite freecad ultimakercura prusaslicer orcaslicer bambustudio pureref",
+    "AudioVideo;Audio;": "reaper audacity ardour lmms bitwigstudio renoise spotify musescorestudio",
+    "AudioVideo;Video;": "shotcut openshot avidemux losslesscut handbrake obsstudio stremio kdenlive freetube ffmpeg",
+    "System;": "ventoy etcher balenaetcher",
+    "System;TerminalEmulator;": "tabby wezterm ghostty alacritty kitty",
+}
+KNOWN_TYPES = {
+    "WebBrowser": (WEB_TYPES, "%U"), "Email": ("x-scheme-handler/mailto;message/rfc822;text/calendar;", "%u"),
+    "VideoConference": ("x-scheme-handler/zoommtg;x-scheme-handler/zoomus;", "%U"),
+}
+TERMINAL_TOOLS = {"ytdlp", "youtubedl", "gallerydl", "spotdl", "nodejs", "deno", "bun", "ollama", "githubcli", "helix", "powershell"}
+GAME_FILE = re.compile(r"(?:^|/)(?:UnityPlayer\.so|FNA\.dll|MonoGame\.Framework\.dll|game\.unx)$|_Data/(?:Managed|il2cpp_data)/|(?:^|/)Engine/Binaries/|(?:^|/)renpy/common/|\.pck$")
+
+
+def known_details(name: str) -> AppDetails:
+    """Menu details for well-known apps whose download does not bring them."""
+    key = app_key(name)
+    short = key.removesuffix("desktop")
+    categories = next((section for section, names in KNOWN_SECTIONS.items() if {key, short}.intersection(names.split())), "")
+    types, option = next((value for word, value in KNOWN_TYPES.items() if word in categories), ("", ""))
+    return AppDetails(name=name, categories=categories, mime_types=types, arguments=(option,) if option else (), terminal=key in TERMINAL_TOOLS)
 
 
 MENU_SECTIONS = {"AudioVideo", "Audio", "Video", "Development", "Education", "Game", "Graphics", "Network", "Office", "Science", "Settings", "System", "Utility"}
+TECHNICAL_SECTIONS = {"Application", "ConsoleOnly", "Core", "GNOME", "GTK", "Java", "KDE", "Motif", "Qt", "XFCE"}
 
 
 def clean_categories(value: str) -> str:
-    kept = [item for item in dict.fromkeys(value.split(";")) if item in MENU_SECTIONS]
-    if {"Audio", "Video"}.intersection(kept) and "AudioVideo" not in kept:
-        kept.insert(0, "AudioVideo")
-    return "".join(f"{item};" for item in kept or ["Utility"])
+    """Keep the menu sections of an app. KDE needs details such as WebBrowser to offer it as a default app."""
+    items = [item for item in dict.fromkeys(value.split(";")) if re.fullmatch(r"[A-Za-z0-9]{2,30}", item) and item not in TECHNICAL_SECTIONS]
+    if not MENU_SECTIONS.intersection(items):
+        items = ["Utility"]
+    if {"Audio", "Video"}.intersection(items) and "AudioVideo" not in items:
+        items.insert(0, "AudioVideo")
+    return "".join(f"{item};" for item in items[:12])
 
 
 def clean_mime_types(value: str) -> str:
@@ -1859,40 +2207,85 @@ def clean_mime_types(value: str) -> str:
 
 def choose_icon(files: dict[str, int], wanted: str, program: str, name: str) -> str:
     """Pick the picture that most likely is the app's icon, from the names alone."""
-    keys = {app_key(name), app_key(re.sub(r"\.(?:sh|bin|x86_64)$", "", posixpath.basename(program)))} - {""}
-    wanted_stem = re.sub(r"\.(?:png|svg|xpm)$", "", posixpath.basename(wanted), flags=re.IGNORECASE)
-    best, best_score = "", 39
+    keys = {app_key(name), app_key(re.sub(r"\.(?:sh|bin|jar|x86_64)$", "", posixpath.basename(program)))} - {""}
+    wanted_stem = re.sub(r"\.(?:png|svg|xpm|ico)$", "", posixpath.basename(wanted), flags=re.IGNORECASE)
+    best, best_score = "", 39.0
     for path, size in files.items():
-        match = re.fullmatch(r"(.*)\.(png|svg|xpm)", posixpath.basename(path), flags=re.IGNORECASE)
+        match = re.fullmatch(r"(.*)\.(png|svg|xpm|ico)", posixpath.basename(path), flags=re.IGNORECASE)
         if match is None or not 100 <= size <= MAX_ICON_BYTES or path.startswith("__MACOSX"):
             continue
-        stem, lowered = match.group(1), path.lower()
+        stem, kind, lowered = match.group(1), match.group(2).lower(), path.lower()
+        # Names such as org.example.App, AppLogo and app_128 belong to App too.
         key = app_key(stem)
-        score = 0
-        if wanted_stem and stem == wanted_stem:
+        sized = re.sub(r"[-_@]?\d{2,4}(?:x\d{2,4})?$", "", stem)
+        plain = re.sub(r"(?:logo|icon)$|^(?:logo|icon)", "", app_key(sized.rpartition(".")[2] if sized.count(".") >= 2 else sized))
+        score = 0.0
+        if wanted_stem and wanted_stem in (stem, sized):
             score += 100
-        if path.endswith("browser/chrome/icons/default/default128.png") or re.search(r"/product_logo_\d+\.png$", path):
+        if re.search(r"(?:^|/)chrome/icons/default/default\d+\.png$|(?:^|/)product_logo_\d+\.png$", path):
             score += 90
         elif re.search(r"resources/app/resources/linux/[^/]+\.png$", path):
             score += 80
-        if key in keys:
+        if key in keys or plain in keys:
             score += 50
-        elif any(key.startswith(item) or item.startswith(key) for item in keys if min(len(key), len(item)) >= 3):
-            score += 30
+        elif any(key.startswith(item) or item.startswith(key) or (len(key) >= 5 and item.endswith(key)) for item in keys if min(len(key), len(item)) >= 3):
+            score += 32
         if re.fullmatch(r"(?:app(?:lication)?[-_]?)?(?:icon|logo)?[-_]?(?:\d+(?:x\d+)?)?(?:@2x)?", stem.lower()):
             score += 40
         if re.search(r"(?:^|[-_/])(?:icon|logo|app[-_]?icon)s?(?=[-_./\d]|$)", lowered):
             score += 15
         if "/apps/" in lowered:
             score += 15
-        pixels = [int(number) for number in re.findall(r"(?<!\d)(\d{2,4})(?!\d)", "/".join(path.split("/")[-3:])) if int(number) <= 1024]
-        score += 12 if match.group(2).lower() == "svg" else min(max(pixels, default=48), 512) // 43
-        if re.search(r"tray|mono|symbolic|disabled|splash|banner|background|installer|uninstall|dmg|document|file[-_]?type|screenshot", lowered):
+        places = "/".join(re.sub(r"x86[-_]64|amd64|x64", "", lowered).split("/")[-3:])
+        pixels = [int(number) for number in re.findall(r"(?<!\d)(\d{2,4})(?!\d)", places) if int(number) <= 1024]
+        score += 12 if kind == "svg" else min(max(pixels, default=48), 512) / 43
+        score -= 14 if kind == "ico" else 0  # Icons for Windows only help when there is nothing better.
+        if re.search(r"tray|mono|symbolic|disabled|splash|banner|background|installer|uninstall|updater|dmg|document|file[-_]?type|screenshot", lowered):
             score -= 40
         score -= 2 * path.count("/")
         if score > best_score:
             best, best_score = path, score
     return best
+
+
+def usable_picture(data: bytes) -> bytes:
+    """Return a picture that the menu can show, or nothing. Icons for Windows become PNG pictures."""
+    if data[:4] == b"\0\0\1\0":
+        try:
+            data = _picture_from_ico(data)
+        except (struct.error, ValueError, IndexError):
+            return b""
+    return data if icon_suffix(data) else b""
+
+
+def _picture_from_ico(data: bytes) -> bytes:
+    """Take the largest picture out of an .ico file."""
+    count = min(struct.unpack_from("<H", data, 4)[0], 64)
+    entries = [struct.unpack_from("<BBBBHHII", data, 6 + 16 * number) for number in range(count)]
+    entry = max(entries, key=lambda item: ((item[0] or 256) * (item[1] or 256), item[5]))
+    size, offset = entry[6], entry[7]
+    picture = data[offset:offset + size]
+    if picture.startswith(b"\x89PNG"):
+        return picture
+    header, width, height, _, depth, packing = struct.unpack_from("<IiiHHI", picture)
+    height //= 2  # The second half is an old-style mask.
+    if depth != 32 or packing not in (0, 3) or not 8 <= width <= 256 or not 8 <= height <= 256 or len(picture) < header + width * height * 4:
+        raise ValueError("Only pictures with 32 bits per pixel are supported.")
+    rows = []
+    for row in range(height - 1, -1, -1):
+        line = bytearray(picture[header + row * width * 4:header + (row + 1) * width * 4])
+        line[0::4], line[2::4] = line[2::4], line[0::4]
+        rows.append(b"\0" + bytes(line))
+    if not any(any(row[4::4]) for row in rows):
+        raise ValueError("The picture would be invisible.")  # Very old icons only have a mask.
+
+    def part(name: bytes, contents: bytes) -> bytes:
+        return struct.pack(">I", len(contents)) + name + contents + struct.pack(">I", zlib.crc32(name + contents))
+
+    return (
+        b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+        + part(b"IDAT", zlib.compress(b"".join(rows), 9)) + part(b"IEND", b"")
+    )
 
 
 def deb_facts(archive: Path) -> dict[str, str]:
@@ -1921,28 +2314,10 @@ def deb_facts(archive: Path) -> dict[str, str]:
 def rpm_facts(archive: Path) -> dict[str, str]:
     """Read the name, version and processor type of an RPM package."""
     with _open_regular(archive) as (raw, _):
-        position = 96
-        values: dict[int, str] = {}
-        for part in range(2):
-            raw.seek(position)
-            lead = raw.read(16)
-            if len(lead) != 16 or lead[:3] != b"\x8e\xad\xe8":
-                raise SmartTarError("Cannot read archive: the RPM package is damaged.")
-            count, size = struct.unpack(">II", lead[8:16])
-            if count > 65536 or size > 64 * 1024 * 1024:
-                raise SmartTarError("Archive metadata exceeds the 16 MiB total limit.")
-            index, store = raw.read(16 * count), raw.read(size)
-            position += 16 + 16 * count + size
-            if part == 0:
-                position += -position % 8
-                continue
-            for number in range(len(index) // 16):
-                tag, kind, offset, _ = struct.unpack_from(">IIII", index, number * 16)
-                if tag in (1000, 1001, 1004, 1022) and kind in (6, 8, 9) and offset < len(store):
-                    values[tag] = store[offset:store.find(b"\0", offset)].decode("utf-8", errors="replace")
+        header = _RpmHeader(raw)
     return {
-        "package": plain_text(values.get(1000, ""), 60), "name": guess_name(values.get(1000, "") or archive.name),
-        "version": plain_text(values.get(1001, ""), 30), "comment": plain_text(values.get(1004, ""), 120), "arch": plain_text(values.get(1022, ""), 20),
+        "package": plain_text(header.text(1000), 60), "name": guess_name(header.text(1000) or archive.name),
+        "version": plain_text(header.text(1001), 30), "comment": plain_text(header.text(1004), 120), "arch": plain_text(header.text(1022), 20),
     }
 
 
@@ -2149,10 +2524,12 @@ def read_appimage_details(source, header: bytes, size: int) -> tuple[AppDetails 
                 if icon_suffix(data):
                     icon = data
                     break
+        version = clean_version(fields.get("X-AppImage-Version", ""))
+        name = tidy_name(plain_text(fields.get("Name", ""), 60), version)
         return AppDetails(
-            name=plain_text(fields.get("Name", ""), 60), version=plain_text(fields.get("X-AppImage-Version", ""), 30),
-            comment=plain_text(fields.get("Comment", ""), 120), categories=clean_categories(fields.get("Categories", "")),
-            wm_class=plain_text(fields.get("StartupWMClass", ""), 80), mime_types=clean_mime_types(fields.get("MimeType", "")),
+            name=name, version=version,
+            comment=plain_text(fields.get("Comment", ""), 120), categories=clean_categories(fields.get("Categories", "") or known_details(name).categories),
+            wm_class=plain_text(fields.get("StartupWMClass", ""), 80) or window_name(entry), mime_types=clean_mime_types(fields.get("MimeType", "")),
             arguments=launch_arguments(fields.get("Exec", "")), terminal=fields.get("Terminal", "").lower() == "true",
         ), icon
     except (ValueError, OSError, OverflowError, MemoryError, subprocess.SubprocessError, *DECODE_ERRORS):
@@ -2225,9 +2602,14 @@ def inspect_appimage(image: Path, any_name: bool = False) -> AppImageInspection:
             needs_fuse2 = b"libfuse.so.2" in source.read(1024 * 1024)
         if _file_fingerprint(os.fstat(source.fileno())) != fingerprint:
             raise SmartTarError("AppImage changed during inspection. Please open it again.")
+    version = (app.version if app is not None else "") or guess_version(image.name)
+    name = tidy_name(app.name, version) if app is not None else ""
+    if app is None or not name:
+        name = guess_name(image.name)
+        app = dataclasses.replace(known_details(name), wm_class=slugify(name))
     return AppImageInspection(
         image, appimage_type, architecture, details.st_size, fingerprint, header,
-        details=app or AppDetails(), icon_data=icon, needs_fuse2=needs_fuse2,
+        details=dataclasses.replace(app, name=name, version=version), icon_data=icon, needs_fuse2=needs_fuse2,
     )
 
 
@@ -2244,7 +2626,8 @@ def inspect_program(image: Path) -> AppImageInspection:
             raise SmartTarError("This file is not a complete Linux program.", "Download the file again and wait until it finishes.")
         if not (found[1] == "i686" and host_architecture() == "x86_64"):
             _check_architecture(found[1])
-        app = AppDetails(name=guess_name(image.name), version=guess_version(image.name), terminal=looks_like_terminal_program(image))
+        app = known_details(guess_name(image.name))
+        app = dataclasses.replace(app, version=guess_version(image.name), terminal=app.terminal or looks_like_terminal_program(image), wm_class=window_name("", image.name))
         return AppImageInspection(image, 0, found[1], details.st_size, _file_fingerprint(details), header, kind="program", details=app)
 
 
@@ -2256,19 +2639,23 @@ def inspect_java(info: Inspection) -> AppImageInspection:
             "This is a mod or plugin for Minecraft, not an app.",
             "Copy it into the mods folder of your Minecraft installation. Your Minecraft launcher can open that folder for you.",
         )
+    icon = choose_icon({entry.path: entry.size for entry in info.entries if not entry.directory}, "", info.archive.name, guess_name(info.archive.name))
     with _open_appimage(info.archive) as (source, details):
         with zipfile.ZipFile(source) as archive:
             manifest = archive.read("META-INF/MANIFEST.MF")[:65536].decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\n ", "")
+            picture = usable_picture(archive.read(icon)) if icon else b""
         fields = dict(re.findall(r"(?m)^([A-Za-z-]+): (.*)$", manifest))
         if not fields.get("Main-Class"):
             raise SmartTarError("This Java file is a part for other programs. It cannot be opened as an app.", "Check the website for the full app.")
         source.seek(0)
         header = source.read(64)
-        app = AppDetails(name=guess_name(info.archive.name), version=guess_version(info.archive.name) or plain_text(fields.get("Implementation-Version", ""), 30))
-        return AppImageInspection(info.archive, 0, "any", details.st_size, _file_fingerprint(details), header, kind="java", details=app)
+        version = guess_version(info.archive.name) or clean_version(fields.get("Implementation-Version", ""))
+        # Java names the windows of an app after its main class.
+        app = dataclasses.replace(known_details(guess_name(info.archive.name)), version=version, wm_class=plain_text(fields["Main-Class"].strip().replace(".", "-"), 80))
+        return AppImageInspection(info.archive, 0, "any", details.st_size, _file_fingerprint(details), header, kind="java", details=app, icon_data=picture)
 
 
-WINDOW_MARKS = (b"libX11", b"libwayland", b"libgtk", b"libQt", b"libSDL", b"libGL", b"libxcb", b"libEGL", b"libvulkan", b"WAYLAND_DISPLAY", b"glfw", b"_MEIPASS", b"DOTNET_", b"NIXOS_OZONE")
+WINDOW_MARKS = (b"libX11", b"libwayland", b"libgtk", b"libQt", b"libSDL", b"libGL", b"libxcb", b"libEGL", b"libvulkan", b"glfw", b"_MEIPASS", b"DOTNET_", b"NIXOS_OZONE")
 
 
 def looks_like_terminal_program(program: Path) -> bool:
@@ -2602,7 +2989,7 @@ def install_portable(info: Inspection, candidate: str, root: Path | None = None,
         if plan.details.icon:
             picture = payload.joinpath(*PurePosixPath(plan.details.icon).parts)
             if picture.is_file() and picture.stat().st_size <= MAX_ICON_BYTES and picture.resolve().is_relative_to(payload.resolve()):
-                icon = picture.read_bytes()
+                icon = usable_picture(picture.read_bytes())
         with executable.open("rb") as stream:
             header = stream.read(64)
             holds_appimage = header[:4] == b"\x7fELF" and header[8:10] == APPIMAGE_MARK
@@ -3571,31 +3958,57 @@ def report_system_step(result: subprocess.CompletedProcess[str]) -> bool:
     return False
 
 
+# Packages of Arch Linux and CachyOS for libraries that apps often need, checked in December 2026
 LIBRARY_PACKAGES = {
-    "libfuse.so.2": ("fuse2",), "libcrypt.so.1": ("libxcrypt-compat",), "libgtk-3.so.0": ("gtk3",), "libgtk-4.so.1": ("gtk4",),
-    "libwebkit2gtk-4.1.so.0": ("webkit2gtk-4.1",), "libjavascriptcoregtk-4.1.so.0": ("webkit2gtk-4.1",),
-    "libwebkit2gtk-4.0.so.37": ("webkit2gtk",), "libjavascriptcoregtk-4.0.so.18": ("webkit2gtk",),
-    "libnss3.so": ("nss",), "libnssutil3.so": ("nss",), "libsmime3.so": ("nss",), "libnspr4.so": ("nspr",),
-    "libasound.so.2": ("alsa-lib",), "libpulse.so.0": ("libpulse",), "libcups.so.2": ("libcups",), "libgbm.so.1": ("mesa",),
-    "libXss.so.1": ("libxss",), "libXtst.so.6": ("libxtst",), "libXScrnSaver.so.1": ("libxss",), "libnotify.so.4": ("libnotify",),
-    "libsecret-1.so.0": ("libsecret",), "libxkbcommon.so.0": ("libxkbcommon",), "libxkbcommon-x11.so.0": ("libxkbcommon-x11",),
-    "libxcb-cursor.so.0": ("xcb-util-cursor",), "libxcb-icccm.so.4": ("xcb-util-wm",), "libxcb-image.so.0": ("xcb-util-image",),
-    "libxcb-keysyms.so.1": ("xcb-util-keysyms",), "libxcb-util.so.1": ("xcb-util",), "libatk-bridge-2.0.so.0": ("at-spi2-core",),
-    "libayatana-appindicator3.so.1": ("libayatana-appindicator",), "libappindicator3.so.1": ("libappindicator", "libappindicator-gtk3"),
-    "libSDL2-2.0.so.0": ("sdl2-compat", "sdl2"), "libSDL3.so.0": ("sdl3",), "libopenal.so.1": ("openal",), "libGLU.so.1": ("glu",),
-    "libglut.so.3": ("freeglut",), "libmpv.so.2": ("mpv",), "libssl.so.1.1": ("openssl-1.1",), "libcrypto.so.1.1": ("openssl-1.1",),
+    "alsa-lib": "libasound.so.2", "at-spi2-core": "libatk-1.0.so.0 libatk-bridge-2.0.so.0 libatspi.so.0", "ayatana-ido": "libayatana-ido3-0.4.so.0",
+    "dbus-glib": "libdbus-glib-1.so.2", "freeglut": "libglut.so.3", "fuse2": "libfuse.so.2", "glfw": "libglfw.so.3", "glu": "libGLU.so.1",
+    "gst-plugins-base-libs": "libgstapp-1.0.so.0 libgstaudio-1.0.so.0 libgstgl-1.0.so.0 libgstpbutils-1.0.so.0 libgstvideo-1.0.so.0",
+    "gstreamer": "libgstreamer-1.0.so.0 libgstbase-1.0.so.0", "gtk3": "libgtk-3.so.0 libgdk-3.so.0", "gtk4": "libgtk-4.so.1", "hunspell": "libhunspell-1.7.so.0",
+    "libappindicator": "libappindicator3.so.1", "libayatana-appindicator": "libayatana-appindicator3.so.1", "libayatana-indicator": "libayatana-indicator3.so.7",
+    "libc++": "libc++.so.1", "libc++abi": "libc++abi.so.1", "libcups": "libcups.so.2", "libdbusmenu-glib": "libdbusmenu-glib.so.4",
+    "libdbusmenu-gtk3": "libdbusmenu-gtk3.so.4", "libdecor": "libdecor-0.so.0", "libidn": "libidn.so.12", "libindicator": "libindicator3.so.7",
+    "libnotify": "libnotify.so.4", "libpulse": "libpulse.so.0 libpulse-simple.so.0", "libsecret": "libsecret-1.so.0", "libspeechd": "libspeechd.so.2",
+    "libusb-compat": "libusb-0.1.so.4", "libxcb": "libxcb-xinerama.so.0", "libxcrypt-compat": "libcrypt.so.1", "libxkbfile": "libxkbfile.so.1",
+    "luajit": "libluajit-5.1.so.2", "mesa": "libgbm.so.1", "minizip": "libminizip.so.1", "mpv": "libmpv.so.2", "nspr": "libnspr4.so",
+    "nss": "libnss3.so libnssutil3.so libsmime3.so libssl3.so", "ocl-icd": "libOpenCL.so.1", "onetbb": "libtbb.so.12", "openal": "libopenal.so.1",
+    "opusfile": "libopusfile.so.0", "physfs": "libphysfs.so.1", "pipewire-jack": "libjack.so.0", "sdl12-compat": "libSDL-1.2.so.0", "sdl2-compat": "libSDL2-2.0.so.0",
+    "sdl2_gfx": "libSDL2_gfx-1.0.so.0", "sdl2_image": "libSDL2_image-2.0.so.0", "sdl2_mixer": "libSDL2_mixer-2.0.so.0", "sdl2_net": "libSDL2_net-2.0.so.0",
+    "sdl2_ttf": "libSDL2_ttf-2.0.so.0", "sdl3": "libSDL3.so.0", "sdl3_image": "libSDL3_image.so.0", "sdl3_ttf": "libSDL3_ttf.so.0", "v4l-utils": "libv4l2.so.0",
+    "webkit2gtk-4.1": "libwebkit2gtk-4.1.so.0 libjavascriptcoregtk-4.1.so.0", "xcb-util": "libxcb-util.so.1", "xcb-util-cursor": "libxcb-cursor.so.0",
+    "xcb-util-image": "libxcb-image.so.0", "xcb-util-keysyms": "libxcb-keysyms.so.1", "xcb-util-renderutil": "libxcb-render-util.so.0",
+    "xcb-util-wm": "libxcb-icccm.so.4 libxcb-ewmh.so.2",
+}
+QT_PARTS = {
+    "Svg": "svg", "X11Extras": "x11extras", "Multimedia": "multimedia", "Qml": "declarative", "Quick": "declarative", "Script": "script", "SerialPort": "serialport",
+    "XmlPatterns": "xmlpatterns", "WebEngine": "webengine", "WebChannel": "webchannel", "WebSockets": "websockets", "Core5Compat": "5compat", "Charts": "charts",
 }
 
 
-def packages_for(libraries: list[str]) -> list[str]:
-    """Find system packages that bring missing libraries. Only packages that really exist are returned."""
-    found = []
-    for library in libraries:
-        package = next((name for name in LIBRARY_PACKAGES.get(library, ()) if system_package(name)), "")
-        if not package:
-            return []
-        found.append(package)
-    return list(dict.fromkeys(found))
+def package_with(library: str) -> str:
+    """Name the system package that holds a library, such as gtk3 for libgtk-3.so.0."""
+    name = next((package for package, libraries in LIBRARY_PACKAGES.items() if library in libraries.split()), "")
+    if not name and (match := re.fullmatch(r"libX([A-Za-z0-9]+)\.so\.\d+", library)):
+        name = "libx" + match[1].lower()
+    if not name and (match := re.match(r"libQt([56])([A-Z]\w*)\.so\.\1$", library)):
+        name = f"qt{match[1]}-" + next((part for word, part in QT_PARTS.items() if match[2].startswith(word)), "base")
+    if name and system_package(name):
+        return name
+    # Many packages also say which libraries they bring. This only asks and never installs anything.
+    match = re.fullmatch(r"([A-Za-z0-9_][\w.+-]*\.so)\.([\d.]+)", library)
+    if match is None or shutil.which("pacman") is None:
+        return ""
+    try:
+        result = run_command("pacman", "-Spdd", "--print-format", "%n", f"{match[1]}={match[2]}-64")
+    except (OSError, SmartTarError):
+        return ""
+    found = result.stdout.split()
+    return found[0] if result.returncode == 0 and len(found) == 1 and re.fullmatch(r"[a-z0-9][a-z0-9@._+-]*", found[0]) else ""
+
+
+def packages_for(libraries: list[str]) -> tuple[list[str], list[str]]:
+    """Find the system packages that bring missing libraries, and list the libraries that no package has."""
+    found = {library: package_with(library) for library in libraries}
+    return list(dict.fromkeys(name for name in found.values() if name)), [library for library, name in found.items() if not name]
 
 
 # What happens when a download is opened
@@ -3724,6 +4137,10 @@ def offer_archive(info: Inspection, *, inside: str = "") -> None:
         explain_package(info)
     elif info.kind == "theme":
         explain_theme(info)
+    elif info.kind == "java-itself":
+        explain_java(info)
+    elif info.kind == "fonts":
+        offer_unpack(info, title="These are fonts, not an app", note="SmartTar can put them in a new folder for you. After that, double-click a font there and choose Install.")
     elif info.kind == "other-computer":
         explain_other_computer(info.architecture, info.archive)
     elif info.kind == "install-script":
@@ -3820,10 +4237,34 @@ def explain_theme(info: Inspection) -> None:
         return
 
 
+def explain_java(info: Inspection) -> None:
+    """People download Java because an app needs it. The Java of the system does the same and gets updates."""
+    title = "This is Java, not an app"
+    if shutil.which("java") is not None:
+        offer_unpack(info, title=title, note="Your computer already has Java, so apps that need it should work. You do not need this download. If an app asks for this exact version, SmartTar can put its files in a new folder for you.")
+        return
+    if not can_install_packages():
+        offer_unpack(info, title=title, note="Apps use it in the background. The easiest way to get it is the software manager of your system. SmartTar can also put these files in a new folder for you.")
+        return
+    text = page(title, "Apps use it in the background. Your system has its own Java, which gets updates together with everything else. SmartTar can install that one now. Your system will ask for your password.")
+    while True:
+        answer = ask(text, "Install Java", "More options")
+        if answer == "no" and not archive_options(info):
+            continue
+        if answer == "yes" and install_packages(["jre-openjdk"], "Installing Java. Your system asks for your password first."):
+            notify(page("Java is installed", "Apps that need Java can use it now."))
+        return
+
+
 # Names of the same app in the software source of Arch Linux, when they differ from the usual name.
 SYSTEM_NAMES = {
     "libreoffice": "libreoffice-fresh", "telegram": "telegram-desktop", "signal": "signal-desktop", "element": "element-desktop",
-    "obs": "obs-studio", "prism-launcher": "prismlauncher", "vlc-media-player": "vlc",
+    "obs": "obs-studio", "prism-launcher": "prismlauncher", "vlc-media-player": "vlc", "spotify": "spotify-launcher", "node.js": "nodejs",
+    "nextcloud-desktop": "nextcloud-client", "musescore-studio": "musescore", "tor-browser": "torbrowser-launcher", "platform-tools": "android-tools",
+    # These come from CachyOS
+    "brave": "brave-bin", "brave-browser": "brave-bin", "brave-web-browser": "brave-bin", "etcher": "etcher-bin", "balenaetcher": "etcher-bin",
+    "joplin": "joplin-desktop", "parsec": "parsec-bin", "mullvad-browser": "mullvad-browser-bin", "onlyoffice": "onlyoffice-bin", "onlyoffice-desktop-editors": "onlyoffice-bin",
+    "ventoy": "ventoy-bin", "vesktop": "vesktop-bin", "zen": "zen-browser-bin", "zen-browser": "zen-browser-bin",
 }
 
 
@@ -3907,6 +4348,9 @@ def run_offer(offer: Offer) -> None:
                 tip = system_package_for(name) or ()
             hint = f"Tip: your system also offers {tip[0]} ({tip[1]}) and keeps it up to date. See More options." if tip else ""
             text, main = page(f"Install {name}?", where, offer.note, trust, hint), "Install"
+            if tip and offer.archive is not None and offer.archive.facts.get("system"):
+                better = f"Parts of {name} have to be installed into your system, which SmartTar does not do. Your system offers {tip[0]} itself and keeps it up to date, so that is the better choice."
+                text, main = page(f"Install {name}?", where, better), "Install it with your system"
         else:
             order = compare_versions(version, current.version)
             if order == 0 and version == current.version:
@@ -3927,6 +4371,10 @@ def run_offer(offer: Offer) -> None:
             if main == "Open it":
                 open_installed(current)
                 return
+            if main == "Install it with your system":
+                if install_from_system(name, tip[0]):
+                    return
+                continue
             if main == "Keep the newer one" or install_offer(offer, make_plan(offer.details, installed), main == "Update"):
                 return
             continue
@@ -3942,10 +4390,11 @@ def offer_options(offer: Offer, same: list[InstalledApp], main: str, tip: tuple[
     """The list behind More options. Returns what the install window should do next."""
     info = offer.archive
     name = offer.details.name
-    options = [("replace", {"Install": f"Install {name}", "Update": f"Update {name}", "Open it": "Install it again"}.get(main, f"Go back to version {offer.details.version}"))]
+    labels = {"Install": f"Install {name}", "Update": f"Update {name}", "Open it": "Install it again", "Install it with your system": "Install this download with SmartTar"}
+    options = [("replace", labels.get(main, f"Go back to version {offer.details.version}"))]
     if same and main != "Open it":
         options.append(("both", "Install it and keep the other version too"))
-    if tip:
+    if tip and main != "Install it with your system":
         options.append(("system", f"Install it with your system instead ({tip[0]})"))
     if info is not None and len(info.binaries) > 1:
         options.append(("program", "Choose which program starts the app"))
@@ -4038,7 +4487,7 @@ def install_offer(offer: Offer, plan: InstallPlan, update: bool) -> bool:
     refresh_kde_cache()
     app = next(item for item in installed_apps() if item.folder == folder)
     if info is not None:
-        offer_missing_parts(app, folder / "payload" / Path(*PurePosixPath(offer.program).parts))
+        offer_missing_parts(app, folder / "payload" / Path(*PurePosixPath(started_program(info, offer.program)).parts))
     text = page(
         f"{app.name} is up to date" if update else f"{app.name} is installed",
         "Open it from your app menu, just like before." if update else "You will find it in your app menu from now on.",
@@ -4076,13 +4525,14 @@ def offer_missing_parts(app: InstalledApp, program: Path) -> None:
     missing = missing_libraries(program, app.folder / "payload")
     if not missing:
         return
-    packages = packages_for(missing) if can_install_packages() else []
+    packages, unknown = packages_for(missing) if can_install_packages() else ([], missing)
     listed = ", ".join(missing[:4]) + (" and more" if len(missing) > 4 else "")
     if packages:
         text = page(
             f"{app.name} needs {'one more system part' if len(packages) == 1 else 'a few more system parts'}",
             f"It uses {listed}, which this computer does not have yet.",
             f"SmartTar can install {', '.join(packages)} from your system's own software source. Your system will ask for your password.",
+            f"Your system does not offer {', '.join(unknown[:4])}, so the app may still not open after that." if unknown else "",
         )
         if ask(text, "Install", cancel="Not now") == "yes":
             install_packages(packages, "Installing system parts. Your system asks for your password first.")
