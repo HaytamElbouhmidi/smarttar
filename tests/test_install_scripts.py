@@ -1,6 +1,7 @@
-"""SmartTar v1.0.0 setup script checks, including the one-line setup."""
+"""SmartTar setup v1.0.1 checks, including the one-line setup."""
 
 import os
+import pty
 import shutil
 import subprocess
 import tempfile
@@ -8,6 +9,7 @@ import unittest
 from pathlib import Path
 
 import smarttar
+from tools.configure_repository import DEPENDENCY_CONFLICT
 
 
 PROJECT = Path(__file__).resolve().parents[1]
@@ -150,6 +152,58 @@ class OneLineSetupTests(unittest.TestCase):
         result = self.pipe()
         self.assertEqual(result.returncode, 27)
         self.assertNotIn("SmartTar is ready", result.stdout)
+
+    def run_blocked_setup(self, answer, status=DEPENDENCY_CONFLICT):
+        self.stub("sudo", f"exit {status}")
+        master, slave = pty.openpty()
+        try:
+            os.write(master, (answer + "\n").encode())
+            return subprocess.run(
+                ["bash", str(self.root / "smarttar-main/install.sh")],
+                stdin=slave, env=self.env, capture_output=True, text=True, timeout=10,
+            )
+        finally:
+            os.close(master)
+            os.close(slave)
+
+    def test_blocked_setup_offers_personal_install_only_with_consent(self):
+        (self.system / "bin/smarttar").unlink()
+        program = self.data / "smarttar/smarttar.py"
+        for answer in ("", "n", "maybe"):
+            with self.subTest(answer=answer):
+                result = self.run_blocked_setup(answer)
+                self.assertEqual(result.returncode, DEPENDENCY_CONFLICT)
+                self.assertIn("for your account only? [y/N]", result.stderr)
+                self.assertFalse(program.exists())
+        result = self.run_blocked_setup("YES")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("update it manually", result.stdout)
+        self.assertIn("normal setup again", result.stdout)
+        self.assertEqual(program.read_bytes(), (PROJECT / "smarttar.py").read_bytes())
+        self.assertTrue((self.data / "applications/smarttar-handler.desktop").is_file())
+        self.assertEqual(self.calls(), [])
+
+    def test_no_offer_for_existing_install_missing_tools_or_unrelated_failure(self):
+        def check_no_offer(status=DEPENDENCY_CONFLICT):
+            result = self.run_blocked_setup("y", status)
+            self.assertEqual(result.returncode, status)
+            self.assertNotIn("[y/N]", result.stderr)
+            self.assertFalse((self.data / "smarttar/smarttar.py").exists())
+            self.assertEqual(self.calls(), [])
+
+        check_no_offer()
+        (self.system / "bin/smarttar").unlink()
+        check_no_offer(1)
+        (self.bin / "kdialog").unlink()
+        check_no_offer()
+
+    def test_blocked_pipe_without_a_terminal_cannot_switch_install_modes(self):
+        (self.system / "bin/smarttar").unlink()
+        self.stub("sudo", f"exit {DEPENDENCY_CONFLICT}")
+        result = self.pipe()
+        self.assertEqual(result.returncode, DEPENDENCY_CONFLICT)
+        self.assertNotIn("[y/N]", result.stderr)
+        self.assertFalse(self.data.exists())
 
     def test_interrupted_script_does_nothing(self):
         for size in (len(self.script) - 12, len(self.script) // 2):

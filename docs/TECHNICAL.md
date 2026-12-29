@@ -197,6 +197,10 @@ A missing or wrong signature stops the setup or the update. That is not a reason
 
 `install.sh` downloads the rest of the setup when it was started with the short line from the README. It then runs `tools/configure_repository.py` with `sudo`, which adds the package source and starts `pacman -Syu --needed smarttar/smarttar`. This is a full system update, not a partial one. Afterwards `/usr/bin/smarttar --migrate` runs as your normal user.
 
+Setup 1.0.1 recognizes Pacman's dependency errors during transaction preparation. For a single blocker, it checks the installed package with `pacman -Qi`. Pacman knows about declared dependencies. Programs installed by hand may also need the package. SmartTar leaves the decision to update or remove it to you.
+
+After restoring a newly added repository entry to its previous state, the helper returns status 10 for a recognized dependency error. The desktop installer can then offer the existing `--manual` mode in an interactive terminal if this is a first install and Python, KDialog and xdg-mime are available. Pressing Enter declines. Accepting installs the downloaded source for your account. Once the system can update, repeat the normal setup to migrate that copy to the signed package. A failed verification or rollback stops setup.
+
 New versions arrive with `sudo pacman -Syu` or with your graphical updater. A change on GitHub is not an update by itself. How versions are published is described in the [maintainer guide](MAINTAINERS.md).
 
 **From an earlier SmartTar.** The settings, installed apps and menu entries stay. A manually installed SmartTar program is moved to `~/.local/share/smarttar/legacy-backups/` and is not used any more. If the switch was interrupted, run this as your normal user:

@@ -1,4 +1,4 @@
-"""SmartTar v1.0.0 signed repository bootstrap checks without root changes."""
+"""SmartTar setup v1.0.1 signed repository checks without root changes."""
 
 from contextlib import redirect_stderr, redirect_stdout
 import gzip
@@ -18,6 +18,8 @@ from unittest.mock import call, patch
 import urllib.error
 import urllib.request
 
+from tools.confirm_repository_test import run_confirmations
+
 
 PROJECT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("smarttar_repository_setup", PROJECT / "tools/configure_repository.py")
@@ -25,6 +27,8 @@ repository = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(repository)
 NOW = 1800000000
 OTHER_FINGERPRINT = "A" * 40
+DEPENDENCY_HEADER = "error: failed to prepare transaction (could not satisfy dependencies)"
+BROKEN_LIBRARY = ":: installing libdisplay-info (0.4.0-1.1) breaks dependency 'libdisplay-info.so=3-64' required by wlroots0.18"
 
 
 def key_listing(fingerprint=repository.FINGERPRINT, *, validity="-", created=1700000000, expires="", capabilities="scSC"):
@@ -629,16 +633,50 @@ class RepositoryTransactionTests(unittest.TestCase):
         output = self.stderr.getvalue()
         for message in (
             "system update did not complete", "Read Pacman's message above",
-            "sudo cachyos-rate-mirrors", "sudo pacman -Syyu",
             "sudo pacman -Syu", "invalid signature", "Do not disable signature checks",
             "run the SmartTar setup again", "settings were rolled back",
         ):
             self.assertIn(message, output)
+        self.assertNotIn("cachyos-rate-mirrors", output)
         pacman_calls = [item for item in self.run.call_args_list if item.args[0] == "pacman"]
         self.assertEqual(pacman_calls, [
             call("pacman", "--config", self.config, "-Syu", "--needed", "smarttar/smarttar", capture=False, timeout=None)
         ])
         self.assertEqual(self.config.read_bytes(), self.original)
+
+    def test_conflict_status_requires_a_clean_rollback_of_new_settings(self):
+        def blocked(*args, **kwargs):
+            if "-Syu" in args:
+                raise repository.DependencyConflict("Blocked by wlroots0.18")
+            return ""
+
+        self.run.side_effect = blocked
+        with self.assertRaises(repository.DependencyConflict):
+            self.install()
+        self.assertEqual(self.config.read_bytes(), self.original)
+        self.assertNotIn("rate-mirrors", self.stderr.getvalue())
+        self.assertNotIn("-R", str(self.run.call_args_list))
+
+        managed = repository.config_with_block(self.original)
+        self.config.write_bytes(managed)
+        with self.assertRaises(repository.SetupError) as existing:
+            self.install()
+        self.assertNotIsInstance(existing.exception, repository.DependencyConflict)
+        self.assertEqual(self.config.read_bytes(), managed)
+
+        self.config.write_bytes(self.original)
+        atomic_write = repository.atomic_config_write
+
+        def fail_rollback(path, expected, replacement, details):
+            if replacement == self.original:
+                raise OSError("Synthetic disk failure")
+            atomic_write(path, expected, replacement, details)
+
+        with patch.object(repository, "atomic_config_write", side_effect=fail_rollback):
+            with self.assertRaises(repository.SetupError) as failed:
+                self.install()
+        self.assertNotIsInstance(failed.exception, repository.DependencyConflict)
+        self.assertIn("recovery could not finish", self.stderr.getvalue())
 
     def test_package_query_failure_is_not_misreported_as_upgrade_failure(self):
         def fail_query(*args, **kwargs):
@@ -743,6 +781,61 @@ class RepositoryTransactionTests(unittest.TestCase):
 
 
 class ProcessBoundaryTests(unittest.TestCase):
+    def test_check_for_users_of_the_blocking_package_is_read_only(self):
+        for required, optional in (("None", "None"), ("sway", "None"), ("None", "example")):
+            with self.subTest(required=required, optional=optional):
+                info = f"Required By     : {required}\nOptional For    : {optional}\n"
+                with patch.object(repository, "run_tool", return_value=info) as run:
+                    message = repository.dependency_help(["wlroots0.18"])
+                run.assert_called_once_with("pacman", "-Qi", "wlroots0.18")
+                self.assertEqual("no other packages" in message, required == optional == "None")
+                self.assertNotIn("pacman -R", message)
+        with patch.object(repository, "run_tool", side_effect=repository.SetupError("Unknown package")):
+            message = repository.dependency_help(["wlroots0.18"])
+        self.assertNotIn("no other packages", message)
+        self.assertIn("pacman -Qi wlroots0.18", message)
+
+    def test_pacman_failure_names_only_valid_packages_from_dependency_errors(self):
+        header = f"\x1b[1;31merror:\x1b[0m {DEPENDENCY_HEADER[7:]}"
+        output = "\n".join((
+            header, BROKEN_LIBRARY, BROKEN_LIBRARY,
+            ":: unable to satisfy dependency 'foo' required by other-app",
+            ":: unable to satisfy dependency 'foo' required by --unsafe",
+            ":: unable to satisfy dependency 'foo' required by invalid$(command)",
+        ))
+        self.assertEqual(repository.dependency_blockers(output.encode()), ["wlroots0.18", "other-app"])
+        for text in (BROKEN_LIBRARY, "error: failed to commit transaction", output + "\nerror: invalid signature"):
+            self.assertEqual(repository.dependency_blockers(text.encode()), [])
+
+    def test_interactive_upgrade_relays_prompts_and_recognizes_split_stream_conflict(self):
+        # Pacman writes a prompt without a newline and the failure header to
+        # stderr. The name of the package appears separately on stdout.
+        child = (
+            "import sys\n"
+            "sys.stderr.write('Proceed with installation? [Y/n] ')\n"
+            "sys.stderr.flush()\n"
+            "if input() != 'y': sys.exit(2)\n"
+            f"print({DEPENDENCY_HEADER!r}, file=sys.stderr)\n"
+            f"print({BROKEN_LIBRARY!r})\n"
+            "sys.exit(1)\n"
+        )
+        parent = (
+            "from tools import configure_repository as setup\n"
+            "import sys\n"
+            "try:\n"
+            f"    setup.run_upgrade([sys.executable, '-c', {child!r}], {{}})\n"
+            "except setup.DependencyConflict as error:\n"
+            "    print(error)\n"
+            "else:\n"
+            "    sys.exit(3)\n"
+        )
+        output = io.BytesIO()
+        run_confirmations([sys.executable, "-c", parent], (b"Proceed with installation? [Y/n]",),
+                          timeout=10, output=output)
+        self.assertIn(BROKEN_LIBRARY.encode(), output.getvalue())
+        self.assertIn(b"pacman -Qi wlroots0.18", output.getvalue())
+        self.assertNotIn(b"pacman -R", output.getvalue())
+
     def test_nonroot_main_stops_before_filesystem_lock_or_system_commands(self):
         with patch.object(sys, "argv", ["configure_repository.py", "--key", "/unused-public.asc"]):
             with patch.object(repository.os, "geteuid", return_value=1000):

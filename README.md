@@ -18,6 +18,8 @@ On Windows you download a file, double-click it and click Install. I built Smart
 
 ## Set it up once
 
+SmartTar installs alongside your normal system updates. You can review the list before anything installs.
+
 1. Open **Konsole** from your app menu.
 2. Copy this line. Paste it into Konsole with **Ctrl+Shift+V** and press **Enter**.
 
@@ -25,14 +27,12 @@ On Windows you download a file, double-click it and click Install. I built Smart
    curl -fsSL https://raw.githubusercontent.com/HaytamElbouhmidi/smarttar/main/install.sh | bash
    ```
 
-3. You are asked for three things:
-   - **Your password.** It stays invisible while you type. Press Enter when you are done.
-   - **Whether you trust the SmartTar update source.** Type `y` and press Enter.
-   - **Whether to install the listed updates.** Type `y` and press Enter.
+3. Enter your password if asked. It stays invisible as you type.
+4. Review the SmartTar update source and type `y` if you trust it. Review the updates and type `y` when Pacman asks to proceed. If it asks to **skip** a package, choose **No**.
 
-That is all. SmartTar is in your app menu now, and you can close Konsole.
+When you see **SmartTar is ready**, open it from the app menu. New versions arrive with your system updates.
 
-The setup installs your normal system updates together with SmartTar, so it can take a few minutes. After this, new versions of SmartTar arrive with your normal system updates.
+**System update blocked?** If you see **Install SmartTar for your account only?**, type `y` to use it now. This copy needs manual updates. Once your system can update again, run the setup line above to switch to the signed package.
 
 <details>
 <summary><b>Other ways to set it up</b> (ZIP file, Steam Deck, other systems, no update source)</summary>
@@ -52,20 +52,23 @@ curl -fsSL https://raw.githubusercontent.com/HaytamElbouhmidi/smarttar/main/inst
 </details>
 
 <details>
-<summary><b>The setup stopped with an error</b></summary>
+<summary><b>Setup stopped or Pacman says “breaks dependency”</b></summary>
 
-SmartTar uses your normal system updater. When another package has a problem, the update stops, and so does the setup. Your apps and settings stay as they were.
+**A package needs an older library.** Look for the name after `required by`. If the message ends with `required by wlroots0.18`, you can see what uses it with this read-only command.
 
-- If you are asked to skip a package, choose **No** and cancel.
-- On CachyOS, try this and then run the setup line again:
+```bash
+pacman -Qi wlroots0.18
+```
 
-  ```bash
-  sudo cachyos-rate-mirrors
-  sudo pacman -Syyu
-  ```
+Use the name from your own error. **Required By** and **Optional For** list other packages that use it. Even if both say `None`, software you installed by hand may still need it. Look for a compatible update or rebuild if you use the package.
 
-- On Arch Linux, run `sudo pacman -Syu`, follow what it says and then run the setup line again.
-- If a signature is reported as invalid, stop. Please [report it](https://github.com/HaytamElbouhmidi/smarttar/issues) and do not turn off the signature checks.
+On my CachyOS laptop, `wlroots0.18` needed an older version of `libdisplay-info`. Both fields said `None`. Removing `wlroots0.18` let the update finish. For that exact conflict, use `sudo pacman -R wlroots0.18` only if you know you no longer use it. Confirm only if Pacman lists just `wlroots0.18` for removal. If unsure, share the error and the check results with your distribution's support team.
+
+Once the conflict is resolved, run the [setup line](#set-it-up-once) again. It includes the full system update. Keep dependency checks enabled and decline any offer to skip packages.
+
+**The update was interrupted.** When you're ready, run `sudo pacman -Syu`. After it succeeds, run setup again.
+
+**Invalid signature.** Stop and keep signature checks enabled. If the error names SmartTar, please [report it](https://github.com/HaytamElbouhmidi/smarttar/issues).
 
 </details>
 
@@ -149,7 +152,7 @@ Every change runs through about 500 automatic checks on GitHub, on Ubuntu and on
 
 Before version 1.0.0, I also gave SmartTar 235 real downloads of popular programs, almost 40 GB in total. It made a finished menu entry for 199 of them, among them Firefox, Chrome, Discord, Steam, Blender, GIMP, VS Code and Minecraft. It handed 10 to Flatpak or to the system's own installer and explained the others, such as Windows files, themes and source code. Only one was too large, a collection of more than 100,000 icons. I also opened eleven of the installed apps on a virtual screen. Eight started right away. The other three needed system parts or administrator rights that the test computer did not have.
 
-What is still missing is a test on a real CachyOS laptop and on a real Steam Deck, including the steps that ask for your password. If an app is not recognized or does not open, please [tell me about it](https://github.com/HaytamElbouhmidi/smarttar/issues) and add the link to the download.
+I also got SmartTar running on a CachyOS laptop after resolving a system update conflict. The full set of download tests on that laptop and a real Steam Deck test are still pending. If an app is not recognized or does not open, please [tell me about it](https://github.com/HaytamElbouhmidi/smarttar/issues) and add the link to the download.
 
 The pictures on this page show the real windows with example apps. Colors and window borders depend on your theme.
 

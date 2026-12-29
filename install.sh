@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SmartTar v1.0.0 setup for CachyOS and Arch Linux, with an optional manual installation
+# SmartTar setup v1.0.1 for CachyOS and Arch Linux, with an optional manual installation
 #
 # Paste this line into Konsole to set up SmartTar:
 #   curl -fsSL https://raw.githubusercontent.com/HaytamElbouhmidi/smarttar/main/install.sh | bash
@@ -10,6 +10,9 @@ source_url="${SMARTTAR_SOURCE_URL:-https://github.com/HaytamElbouhmidi/smarttar/
 system_program='/usr/lib/smarttar/smarttar.py'
 system_command='/usr/bin/smarttar'
 os_release='/etc/os-release'
+manual_tools=(python3 kdialog xdg-mime)
+# tools/configure_repository.py returns this only after undoing a new repository entry.
+dependency_conflict=10
 
 stop() {
     printf '\n' >&2
@@ -64,17 +67,45 @@ download_and_continue() {
     exit "$status"
 }
 
+has_system_install() {
+    [[ -e "$system_program" || -L "$system_program" || -e "$system_command" || -L "$system_command" ]]
+}
+
+offer_personal_install() {
+    local tool answer
+    if [[ ! -t 0 || -e "$data_dir/smarttar.py" || -L "$data_dir/smarttar.py" ]] || has_system_install
+    then
+        return 1
+    fi
+    for tool in "${manual_tools[@]}"
+    do
+        command -v "$tool" >/dev/null 2>&1 || return 1
+    done
+    printf '\nYou can install the downloaded source for your account now and fix the system update later.\n'
+    printf 'You will need to update it manually until you run the normal setup again.\n'
+    read -r -p 'Install SmartTar for your account only? [y/N] ' answer || return 1
+    [[ "${answer,,}" == y || "${answer,,}" == yes ]]
+}
+
 install_package() {
     local helper="$script_dir/tools/configure_repository.py" public_key="$script_dir/packaging/keys/smarttar.asc" installed newest
+    local status=0
     if [[ ! -x /usr/bin/python3 ]] || ! command -v sudo >/dev/null 2>&1
     then
         stop 'Python and sudo are required for the one-time system package setup.'
     fi
-    printf 'SmartTar will be added to your normal system updates. You will be asked for three things:\n'
-    printf '  1. Your password. It stays invisible while you type. Press Enter when you are done.\n'
-    printf '  2. Whether you trust the SmartTar update source. Type y and press Enter.\n'
-    printf '  3. Whether to install the listed updates. Type y and press Enter.\n\n'
-    sudo /usr/bin/python3 "$helper" --key "$public_key"
+    printf 'SmartTar installs alongside a full system update. You can review the changes first.\n'
+    printf 'If asked for your password, type it and press Enter. It stays invisible as you type.\n\n'
+    sudo /usr/bin/python3 "$helper" --key "$public_key" || status=$?
+    if (( status != 0 ))
+    then
+        if (( status == dependency_conflict )) && offer_personal_install
+        then
+            install_manually
+            return
+        fi
+        return "$status"
+    fi
     if [[ ! -f "$system_program" || ! -x "$system_command" ]]
     then
         stop 'The SmartTar system package is not available. Existing user settings were not changed.'
@@ -96,12 +127,12 @@ install_package() {
 
 install_manually() {
     local required
-    if [[ -e "$system_program" || -L "$system_program" || -e "$system_command" || -L "$system_command" ]]
+    if has_system_install
     then
         stop 'SmartTar already has a system package. Manual installation would hide its updates.' \
             'Run bash install.sh without --manual to finish package setup.'
     fi
-    for required in python3 kdialog xdg-mime
+    for required in "${manual_tools[@]}"
     do
         command -v "$required" >/dev/null 2>&1 || stop "Missing dependency: $required" "$(install_hint)"
     done

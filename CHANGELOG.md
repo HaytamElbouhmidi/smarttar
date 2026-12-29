@@ -1,8 +1,14 @@
 # Changelog
 
+## Setup 1.0.1
+
+The one-line installer now identifies packages involved in a blocked update and shows how to check what uses them. The signed SmartTar package is still 1.0.0-1.
+
+On a first install, you can choose a copy for your account if Pacman stops at a dependency conflict and the required tools are present. Run the normal setup again once the conflict is resolved to get updates through Pacman.
+
 ## 1.0.0
 
-Status: Testing. The signed package, a clean installation and the update from version 0.4.0 passed [the check of the public update source on December 24, 2026 (UTC)](https://github.com/HaytamElbouhmidi/smarttar/actions/runs/51479730144). A test on a real CachyOS laptop is still needed.
+**Testing.** The signed package, a clean installation and the update from version 0.4.0 passed [the check of the public update source on December 24, 2026 (UTC)](https://github.com/HaytamElbouhmidi/smarttar/actions/runs/51479730144).
 
 The first full version. It is made for people who are new to Linux: open a download, click Install, and find the app in the menu.
 
@@ -42,7 +48,7 @@ The first full version. It is made for people who are new to Linux: open a downl
 - About 500 tests on Python 3.10 to 3.14 and on Arch Linux, and an automatic walk through the real windows on a virtual KDE desktop.
 - A check with 235 real downloads of popular programs. The [technical guide](docs/TECHNICAL.md#check-with-real-downloads) lists the results.
 
-Not tested yet: a real CachyOS laptop, a real Steam Deck, and the steps that ask for the password.
+Setup worked on a CachyOS laptop after resolving a dependency conflict with `wlroots0.18`. The full desktop test and the Steam Deck test are still pending.
 
 ## 0.4.1
 

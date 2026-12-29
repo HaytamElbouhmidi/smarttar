@@ -1,26 +1,32 @@
 #!/usr/bin/env python3
-"""SmartTar v1.0.0 one-time signed Pacman repository setup."""
+"""SmartTar setup v1.0.1 for the signed Pacman repository."""
 
 import argparse
 import contextlib
+import errno
 import fcntl
 import gzip
 import io
 import os
 from pathlib import Path, PurePosixPath
 import re
+import signal
 import stat
 import subprocess
 import sys
 import tarfile
 import tempfile
+import termios
 import time
+import tty
 import urllib.error
 import urllib.parse
 import urllib.request
 
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
+# install.sh can offer a personal install only after a clean rollback.
+DEPENDENCY_CONFLICT = 10
 FINGERPRINT = "89EFC028E6A2EF984615453D47B7FD7E5F99031F"
 SERVER = "https://raw.githubusercontent.com/HaytamElbouhmidi/smarttar/packages/any"
 CONFIG = Path("/etc/pacman.conf")
@@ -43,19 +49,114 @@ class SetupError(Exception):
     """Setup stopped without weakening package verification."""
 
 
+class DependencyConflict(SetupError):
+    """Pacman stopped before installing anything because of a dependency."""
+
+
+def dependency_blockers(output):
+    """Recognize Pacman's C-locale preparation errors, ignoring terminal colors."""
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", output.decode("utf-8", errors="replace"))
+    header = "error: failed to prepare transaction (could not satisfy dependencies)"
+    # A yes/no prompt can share the line with the header. The keyboard's
+    # echoed newline goes to the user's terminal, outside this output stream.
+    _, found, details = plain.rpartition(header)
+    if not found or "signature" in plain.lower():
+        return []
+    names = re.findall(
+        r"^:: (?:(?:installing|removing) [^\n]+ breaks|unable to satisfy) dependency "
+        r"'[^'\n]+' required by ([A-Za-z0-9@_+][A-Za-z0-9@._+-]*)$",
+        details.replace("\r", ""), re.MULTILINE,
+    )
+    return list(dict.fromkeys(names))
+
+
+def dependency_help(blockers):
+    """Explain the conflict without recommending removal based on package metadata alone."""
+    lines = [f"The system update is blocked by a dependency conflict involving {', '.join(blockers)}."]
+    if len(blockers) == 1:
+        try:
+            info = run_tool("pacman", "-Qi", blockers[0])
+        except SetupError:
+            info = ""
+        if (re.search(r"^Required By +: None$", info, re.MULTILINE)
+                and re.search(r"^Optional For +: None$", info, re.MULTILINE)):
+            lines.append(f"Pacman lists no other packages that use {blockers[0]}. Manually installed apps may still need it.")
+        elif info:
+            lines.append("Review Required By and Optional For before making changes.")
+    lines.append(f"For package details, run pacman -Qi {' '.join(blockers)}")
+    lines.append("Update or rebuild the affected package. Remove it only if you know it is unused.")
+    lines.append("When the conflict is resolved, repeat setup for the signed package and normal updates.")
+    return "\n".join(lines)
+
+
+def relay_upgrade_output(process, stream, terminal):
+    """Forward prompts without waiting for a newline. Keep only the last 16 KiB."""
+    tail = b""
+    output_error = None
+    while True:
+        try:
+            chunk = stream.read(8192)
+        except OSError as error:
+            if terminal and error.errno == errno.EIO:
+                break  # Linux signals the end of a pseudo-terminal this way.
+            raise
+        if not chunk:
+            break
+        if output_error is None:
+            try:
+                sys.stdout.buffer.write(chunk)
+                sys.stdout.buffer.flush()
+            except OSError as error:
+                # Ask Pacman to stop safely, then drain its output until it exits.
+                output_error = error
+                process.send_signal(signal.SIGINT)
+        tail = (tail + chunk)[-16384:]
+    if output_error:
+        raise output_error
+    return tail
+
+
+def run_upgrade(command, environment):
+    """Leave input on the real terminal and relay both parts of Pacman's diagnostics."""
+    # A terminal keeps Pacman's progress bars and prompts visible.
+    terminal = sys.stdout.isatty()
+    reader, writer = os.openpty() if terminal else os.pipe()
+    with os.fdopen(reader, "rb", buffering=0) as stream, os.fdopen(writer, "wb") as display:
+        if terminal:
+            tty.setraw(writer)
+            size = fcntl.ioctl(sys.stdout, termios.TIOCGWINSZ, bytes(8))
+            fcntl.ioctl(writer, termios.TIOCSWINSZ, size)
+        with subprocess.Popen(command, env=environment, stdout=display, stderr=display) as process:
+            display.close()
+            # Pacman receives Ctrl+C directly. Wait for it to release its transaction
+            # before restoring repository settings, even if it delays cancellation.
+            previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
+            try:
+                tail = relay_upgrade_output(process, stream, terminal)
+                status = process.wait()
+            finally:
+                signal.signal(signal.SIGINT, previous)
+    if status == 0:
+        return ""
+    blockers = dependency_blockers(tail) if status == 1 else []
+    if blockers:
+        raise DependencyConflict(dependency_help(blockers))
+    raise SetupError("Pacman did not complete the system update.")
+
+
 def run_tool(name, *arguments, capture=True, timeout=90):
     environment = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8"}
     if "TERM" in os.environ:
         environment["TERM"] = os.environ["TERM"]
     try:
-        result = subprocess.run(
-            [f"/usr/bin/{name}", *map(str, arguments)], env=environment,
-            capture_output=capture, text=True, timeout=timeout,
-        )
+        command = [f"/usr/bin/{name}", *map(str, arguments)]
+        if not capture:
+            return run_upgrade(command, environment)
+        result = subprocess.run(command, env=environment, capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise SetupError(f"Could not complete {name}. No signature checks were disabled.") from error
     if result.returncode:
-        detail = (result.stderr or "").strip()[-2000:] if capture else ""
+        detail = (result.stderr or "").strip()[-2000:]
         raise SetupError(f"{name} did not complete successfully." + (f"\n{detail}" if detail else ""))
     return result.stdout or ""
 
@@ -348,18 +449,9 @@ def print_upgrade_recovery():
     """Explain an unsuccessful interactive system upgrade without guessing its cause."""
     print("\nSmartTar setup could not finish because the system update did not complete.", file=sys.stderr)
     print("Read Pacman's message above to see what stopped the update.", file=sys.stderr)
-    print("Your desktop preferences and installed apps have not been changed by SmartTar setup.", file=sys.stderr)
-    print("If Pacman asks to skip a package with dependency problems, choose No and cancel the update.", file=sys.stderr)
-    print("If the update was cancelled or the connection was interrupted, retry when ready.", file=sys.stderr)
-    print("For missing packages or dependency conflicts on CachyOS, try refreshing the mirrors:", file=sys.stderr)
-    print("  sudo cachyos-rate-mirrors", file=sys.stderr)
-    print("  sudo pacman -Syyu", file=sys.stderr)
-    print("Use the mirror command only on CachyOS if it is available. On Arch, follow the official update guidance.", file=sys.stderr)
-    print("For other ordinary update failures, start with the normal update command:", file=sys.stderr)
-    print("  sudo pacman -Syu", file=sys.stderr)
-    print("If Pacman reports an invalid signature or the problem persists, stop and seek help from your distribution.", file=sys.stderr)
-    print("Do not disable signature checks, skip dependencies, or force a partial upgrade.", file=sys.stderr)
-    print("After a successful full system update, run the SmartTar setup again.", file=sys.stderr)
+    print("If Pacman reports an invalid signature, stop. Do not disable signature checks.", file=sys.stderr)
+    print("For a cancelled or interrupted update, run sudo pacman -Syu when ready.", file=sys.stderr)
+    print("After a successful full update, run the SmartTar setup again.", file=sys.stderr)
 
 
 def install_repository(key_path, config=CONFIG):
@@ -388,22 +480,28 @@ def install_repository(key_path, config=CONFIG):
             check_effective_config(config, True)
             try:
                 run_tool("pacman", "--config", config, "-Syu", "--needed", "smarttar/smarttar", capture=False, timeout=None)
+            except DependencyConflict:
+                raise
             except SetupError:
                 print_upgrade_recovery()
                 raise
             run_tool("pacman", "--config", config, "-Q", "smarttar")
-        except (SetupError, OSError, KeyboardInterrupt):
+        except (SetupError, OSError, KeyboardInterrupt) as error:
+            rolled_back = False
             if changed:
                 try:
                     current, current_details = read_regular(config, MAX_CONFIG, owner=0)
                     if current == replacement:
                         atomic_config_write(config, replacement, original, current_details)
+                        rolled_back = True
                         print("The newly added repository settings were rolled back.", file=sys.stderr)
                     elif current != original:
                         print(f"Pacman settings changed separately. Restore only after reviewing the backup: {backup}", file=sys.stderr)
                 except (SetupError, OSError):
                     print(f"Automatic settings recovery could not finish. Review this backup before continuing: {backup}", file=sys.stderr)
-            print("Any public signing key imported by this setup remains in Pacman's keyring. No user app files or preferences were changed by this helper.", file=sys.stderr)
+            print("Any public signing key imported by this setup remains in Pacman's keyring.", file=sys.stderr)
+            if isinstance(error, DependencyConflict) and not rolled_back:
+                raise SetupError(str(error)) from error
             raise
         if backup:
             print(f"Previous Pacman settings saved at {backup}")
@@ -447,7 +545,7 @@ def main():
                 install_repository(arguments.key)
     except (SetupError, OSError, KeyboardInterrupt) as error:
         print(f"SmartTar: {error or 'Setup cancelled.'}", file=sys.stderr)
-        return 1
+        return DEPENDENCY_CONFLICT if isinstance(error, DependencyConflict) else 1
     return 0
 
 
