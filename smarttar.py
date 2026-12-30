@@ -3785,7 +3785,8 @@ def notify(message: str, kind: str = "msgbox", details: str = "") -> None:
 
 def choose(prompt: str, options: list[tuple[str, str]]) -> str | None:
     """Show a list and return the key of the chosen line. The first line is selected already."""
-    args = ["--geometry", f"520x{min(150 + 28 * len(options), 560)}", "--default", options[0][1], "--menu", prompt]
+    height = 150 + 28 * len(options) + 18 * prompt.count("<br>")
+    args = ["--geometry", f"520x{min(height, 560)}", "--default", options[0][1], "--menu", prompt]
     for key, label in options:
         args.extend((key, label))
     result = dialog(*args)

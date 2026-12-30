@@ -205,6 +205,8 @@ def press(window: tuple[str, str], words: list[str], button: str) -> None:
 
 
 def save_picture(window: str, path: Path) -> dict[str, object]:
+    # Keep the whole frame on screen even when Openbox places it near the pointer.
+    command("xdotool", "windowmove", window, "32", "32")
     command("xdotool", "mousemove", "1365", "859")  # A line under the mouse pointer would look selected.
     time.sleep(0.3)
     command("import", "-window", window, "-frame", str(path))
@@ -212,6 +214,10 @@ def save_picture(window: str, path: Path) -> dict[str, object]:
     if header[:8] != b"\x89PNG\r\n\x1a\n" or header[12:16] != b"IHDR":
         raise CaptureError(f"The picture is not a PNG image: {path.name}")
     width, height = struct.unpack(">II", header[16:24])
+    geometry = command("xdotool", "getwindowgeometry", "--shell", window)
+    dimensions = dict(line.split("=", 1) for line in geometry.splitlines() if "=" in line)
+    if width < int(dimensions["WIDTH"]) or height < int(dimensions["HEIGHT"]):
+        raise CaptureError(f"The picture cuts off part of the window: {path.name}")
     colors = command("identify", "-format", "%k", str(path)).strip()
     if not 120 <= width <= 1300 or not 70 <= height <= 900 or not colors.isdigit() or int(colors) < 16:
         raise CaptureError(f"The picture looks empty or has an unexpected size: {path.name}, {width} x {height}")
@@ -325,6 +331,7 @@ def capture_session(session: Path) -> None:
                         window, details = next_window(process, step.text, earlier)
                         if step.picture:
                             pictures.append({**save_picture(window[0], output / step.picture), "caption": step.caption})
+                        command("xdotool", "mousemove", "683", "430")
                         press(window, details, step.press)
                         earlier.add(window)
                         windows += 1
