@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SmartTar v1.0.0 walk-through of the real windows by Haytam Elbouhmidi.
+"""SmartTar v1.1.0 walk-through of the real windows by Haytam Elbouhmidi.
 
 I set up SmartTar in a private virtual desktop with its own empty home folder, open
 downloads the way a double-click does, press the same buttons that a person would press,
@@ -30,7 +30,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 REPOSITORY = Path(__file__).resolve().parents[1]
 REQUIRED_TOOLS = ("kdialog", "xdg-mime", "xvfb-run", "xauth", "import", "identify", "xdotool", "dbus-run-session")
 WINDOW_MANAGERS = (("kwin_x11", "--no-kactivities"), ("openbox", "--sm-disable"))
@@ -90,6 +90,9 @@ def walk_through(downloads: Path) -> list[tuple[str, Path | None, list[Step]]]:
             Step("Remove Notebook?", "main"),
             Step("Notebook was removed", "main"),
             Step("Your apps", "cancel"),
+            Step("What would you like to do?", "setup"),
+            Step("Default app for downloads", "all", "10-defaults.png", "Choose which downloads open with SmartTar for this account."),
+            Step("SmartTar opens all supported file types", "main"),
             Step("What would you like to do?", "cancel"),
         ]),
     ]
@@ -161,7 +164,7 @@ def visible_windows() -> list[tuple[str, str]]:
 
 
 def next_window(process: subprocess.Popen, text: str, earlier: set[tuple[str, str]]) -> tuple[tuple[str, str], list[str]]:
-    deadline = time.monotonic() + 25
+    deadline = time.monotonic() + (90 if text == "SmartTar opens all supported file types" else 25)
     seen = ""
     while time.monotonic() < deadline:
         for window in visible_windows():
@@ -337,6 +340,11 @@ def capture_session(session: Path) -> None:
                 finally:
                     stop_process(process)
             check_results(home, downloads)
+            report = command(sys.executable, str(home / ".local/share/smarttar/smarttar.py"), "--doctor", timeout=90)
+            for kind in ("application/x-7z-compressed", "application/vnd.flatpak.ref", "application/java-archive", "application/x-shellscript"):
+                if f"Default association ({kind}): 'smarttar-handler.desktop'" not in report:
+                    raise CaptureError(f"KDE did not select SmartTar for {kind}.")
+                print(f"OK: All supported file types includes {kind}", flush=True)
         finally:
             stop_process(manager)
     details = {

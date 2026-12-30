@@ -1,12 +1,23 @@
-SmartTar v1.0.0
+SmartTar v1.1.0
 
 SmartTar installs downloaded Linux apps with a few clicks and adds them to your
 app menu. It opens .AppImage, .tar.gz, .tar.xz, .zip, .deb, .rpm, .flatpakref,
 .jar and many more downloads, and explains the ones that do not work on Linux.
 
-Start SmartTar from your app menu once. It asks whether double-clicked
-downloads should open with SmartTar. You can also right-click a download in
-Dolphin and choose Install with SmartTar.
+Open SmartTar from your app menu and choose Default app for downloads.
+Choose Common downloads for AppImages, tar archives, ZIP, DEB and RPM files.
+Choose All supported file types to include other formats such as .7z, .rar,
+.flatpakref and .jar, along with Linux programs and shell scripts. This
+choice applies to every folder in your account.
+
+Switch back to Common downloads to restore the earlier apps for the extra
+types, or choose Restore previous defaults to undo all SmartTar defaults.
+KDE may run AppImages, programs and scripts directly on a double-click.
+To inspect it, right-click the file in Dolphin and choose Install with SmartTar.
+
+In a terminal, run smarttar --setup-all to choose All supported file types.
+Running smarttar --setup keeps that choice if you already made it. Otherwise
+it sets up Common downloads.
 
 Open SmartTar from the app menu to see, open and remove the apps that you
 installed with it. Removed apps go to the Trash.

@@ -1,8 +1,14 @@
 # Changelog
 
+## 1.1.0
+
+- Choose **SmartTar** > **Default app for downloads** > **All supported file types** to open additional formats such as `.7z`, `.rar`, `.flatpakref` and `.jar` with SmartTar. This choice applies to your account and includes Linux programs and shell scripts.
+- Switch back to **Common downloads** to keep the original 14 MIME names, or choose **Restore previous defaults** to return to your earlier apps.
+- Run `smarttar --setup-all` to opt in from the terminal. Running `smarttar --setup` again keeps that choice. Otherwise it sets up common downloads.
+
 ## Setup 1.0.1
 
-The one-line installer now identifies packages involved in a blocked update and shows how to check what uses them. The signed SmartTar package is still 1.0.0-1.
+The one-line installer now identifies packages involved in a blocked update and shows how to check what uses them. The signed SmartTar package stayed at 1.0.0-1 for this installer change.
 
 On a first install, you can choose a copy for your account if Pacman stops at a dependency conflict and the required tools are present. Run the normal setup again once the conflict is resolved to get updates through Pacman.
 

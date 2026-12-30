@@ -1,7 +1,7 @@
-# SmartTar v1.0.0 package recipe
+# SmartTar v1.1.0 package recipe
 # tools/build_package.sh supplies the checksum for the checked-out source bundle.
 pkgname=smarttar
-pkgver=1.0.0
+pkgver=1.1.0
 pkgrel=1
 pkgdesc='Install, open and remove downloaded Linux apps with a few clicks'
 arch=('any')

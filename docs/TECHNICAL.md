@@ -1,6 +1,6 @@
 # Technical details
 
-SmartTar v1.0.0
+SmartTar v1.1.0
 
 This guide describes what SmartTar does with each download, how it keeps your files safe, where it puts things and how to check a problem. For setup and everyday use, start with the [README](../README.md).
 
@@ -37,7 +37,7 @@ SmartTar is one Python program that uses only the standard library. KDialog draw
 
 There are no pip packages, no background service, no tray icon and no startup program. SmartTar runs when you open it and ends when you close it. An installed app starts directly from the menu, without SmartTar.
 
-The package `smarttar-1.0.0-1-any.pkg.tar.zst` is smaller than 100 KB and takes about a quarter of a megabyte on disk. That does not include the system parts from the table or the apps that you install.
+For reference, the 1.0.0 package was smaller than 100 KB and took about a quarter of a megabyte on disk. That excludes the system parts from the table and the apps that you install.
 
 ## Where things are
 
@@ -163,15 +163,17 @@ Archives with a password are not opened. SmartTar says so and sends you to your 
 
 ## Double-click and right-click
 
-When you turn it on, SmartTar becomes the default app for these file types:
+Open **SmartTar** and choose **Default app for downloads**. KDE uses MIME types to choose an app. The setting applies to every folder in your account.
 
-`application/x-compressed-tar`, `application/x-xz-compressed-tar`, `application/x-bzip2-compressed-tar`, `application/x-zstd-compressed-tar`, `application/x-lzma-compressed-tar`, `application/x-tar`, `application/zip`, `application/vnd.appimage`, `application/vnd.debian.binary-package`, `application/x-rpm` and their older names.
+| Choice | Effect |
+| --- | --- |
+| **Common downloads** | Sets SmartTar as the default for the original 14 MIME names, including older names for the same types. These cover AppImages, tar archives, ZIP, DEB and RPM. Switching back restores the previous defaults for the extra types. |
+| **All supported file types** | Adds the other formats SmartTar recognizes, including 7-Zip, RAR, Flatpak, Java archives and Windows installers. This also includes Linux programs, shared libraries and shell scripts. You must choose this option explicitly. |
+| **Restore previous defaults** | Appears after you enable either setting. Restores the saved app for each type that still opens with SmartTar and keeps later changes you made in System Settings. |
 
-For the other types, such as `.7z`, `.rar`, `.flatpakref`, `.jar` or `.exe`, SmartTar is only offered under **Open With**. It never becomes the default for all programs or for unknown files.
+The MIME lists are in `smarttar.py`. `MIME_TYPES` covers common downloads. `ALL_MIME_TYPES` adds `OFFERED_MIME_TYPES` and `RIGHT_CLICK_MIME_TYPES`. For example, a `.pkg.tar.zst` package normally uses the same `application/x-zstd-compressed-tar` type as a `.tar.zst` archive. SmartTar checks the package contents when it opens the file.
 
-The apps that opened these files before are remembered for every type. **Change what a double-click on a download does** in the SmartTar window gives them back. Later changes that you make in the system settings are kept.
-
-The right-click action **Install with SmartTar** is a KDE service menu. It exists because KDE starts AppImages and other programs directly on a double-click, whatever the default app is.
+KDE can run an AppImage, program or script directly even when SmartTar is the default. To inspect it first, right-click it in Dolphin and choose **Install with SmartTar**.
 
 ## Package updates and migration
 
@@ -212,7 +214,7 @@ smarttar --doctor
 
 A menu entry that you changed yourself is never overwritten. SmartTar stops and tells you about it instead.
 
-Version 1.0.0 opens more file types than the earlier versions. After the update, it asks once whether it should open these too. Apps that an earlier version installed appear under **Open or remove my apps** like all others.
+Updating to 1.1.0 leaves **All supported file types** off unless you choose it. Apps installed by earlier versions appear under **Open or remove my apps**.
 
 ## Commands
 
@@ -227,13 +229,14 @@ Everything works with windows, but some things are also there for the terminal. 
 | `smarttar --extract FOLDER FILE` | Unpacks an archive into a new folder inside FOLDER |
 | `smarttar --list` | Lists the installed apps |
 | `smarttar --remove APP` | Asks in a window and then removes an app. With `--yes` it does not ask |
-| `smarttar --setup` | Turns on double-click for downloads |
+| `smarttar --setup` | Sets up **Common downloads** or keeps **All supported file types** if you already chose it |
+| `smarttar --setup-all` | Enables **All supported file types** for your account, including Linux programs and shell scripts |
 | `smarttar --restore-association` | Gives the downloads back to the apps that opened them before |
 | `smarttar --migrate` | Switches this account to the installed package |
 | `smarttar --doctor` | Checks the setup without changing anything |
 | `smarttar --version` | Prints the version |
 
-`--setup` and `--migrate` end with status **2** when the settings were written but could not be confirmed. Run `smarttar --doctor` in that case.
+`--setup`, `--setup-all` and `--migrate` end with status **2** when the settings were written but could not be confirmed. Run `smarttar --doctor` in that case.
 
 ## Finding a problem
 

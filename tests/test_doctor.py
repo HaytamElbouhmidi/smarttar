@@ -1,4 +1,4 @@
-"""SmartTar v1.0.0 read-only diagnostic checks."""
+"""SmartTar v1.1.0 read-only diagnostic checks."""
 
 from contextlib import redirect_stdout
 import io
@@ -100,6 +100,34 @@ class DoctorTests(unittest.TestCase):
         self.assertIn("activation is not confirmed", output.getvalue())
         self.assertIn("--doctor", output.getvalue())
         self.assertNotIn("now the default handler", output.getvalue())
+
+    def test_setup_all_and_doctor_check_every_selected_type(self):
+        def resolve(*args):
+            handler = "editor.desktop" if args[-1] == "application/x-shellscript" else smarttar.DESKTOP_ID
+            return subprocess.CompletedProcess(args, 0, handler + "\n", "")
+
+        with patch.dict(os.environ, self.environment), patch("smarttar.require_desktop_user"), \
+                patch("smarttar.shutil.which", return_value="/usr/bin/mock"), patch("smarttar.refresh_kde_cache", return_value=[]), \
+                patch.object(sys, "argv", ["smarttar", "--setup-all"]), patch.object(smarttar, "__file__", str(self.script)), \
+                patch("smarttar.run_command", return_value=subprocess.CompletedProcess([], 0, smarttar.DESKTOP_ID, "")) as command, \
+                redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(smarttar.main(), 0)
+            self.assertEqual(smarttar.chosen_types(), set(smarttar.ALL_MIME_TYPES))
+            before = self.snapshot()
+            command.reset_mock()
+            command.side_effect = resolve
+            self.assertEqual(smarttar.doctor(), 1)
+            self.assertIn("--setup-all", output.getvalue())
+            self.assertEqual(command.call_args_list, [call("xdg-mime", "query", "default", kind) for kind in smarttar.ALL_MIME_TYPES])
+            self.assertEqual(self.snapshot(), before)
+
+    def test_doctor_accepts_an_intentional_opt_out(self):
+        with patch.dict(os.environ, self.environment), patch("smarttar.shutil.which", return_value="/usr/bin/mock"), \
+                patch("smarttar.run_command", return_value=subprocess.CompletedProcess([], 0, "other.desktop", "")), \
+                redirect_stdout(io.StringIO()) as output:
+            smarttar.remember_choice()
+            self.assertEqual(smarttar.doctor(), 0)
+        self.assertIn("turned off", output.getvalue())
 
 
 if __name__ == "__main__":

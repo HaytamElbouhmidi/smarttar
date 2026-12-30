@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SmartTar v1.0.0 removal for this account
+# SmartTar v1.1.0 removal for this account
 set -euo pipefail
 
 if [[ "$EUID" -eq 0 || -n "${SUDO_USER:-}" || -n "${SUDO_UID:-}" ]]

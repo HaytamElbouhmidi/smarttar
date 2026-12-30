@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SmartTar setup v1.0.1 for CachyOS and Arch Linux, with an optional manual installation
+# SmartTar setup v1.1.0 for CachyOS and Arch Linux, with an optional manual installation
 #
 # Paste this line into Konsole to set up SmartTar:
 #   curl -fsSL https://raw.githubusercontent.com/HaytamElbouhmidi/smarttar/main/install.sh | bash
@@ -122,6 +122,7 @@ install_package() {
     fi
     printf '\nSmartTar is ready. You find it in your app menu.\n'
     printf 'Double-click a downloaded app to install it, or right-click it and choose Install with SmartTar.\n'
+    printf 'To change file types, open SmartTar and choose Default app for downloads.\n'
     printf 'New versions of SmartTar arrive with your normal system updates.\n'
 }
 
@@ -139,8 +140,9 @@ install_manually() {
     mkdir -p "$data_dir"
     install -m 755 "$script_dir/smarttar.py" "$data_dir/smarttar.py"
     python3 "$data_dir/smarttar.py" --setup
-    printf '\nSmartTar v1.0.0 is installed for your account. You find it in your app menu.\n'
+    printf '\nSmartTar v1.1.0 is installed for your account. You find it in your app menu.\n'
     printf 'Double-click a downloaded app to install it, or right-click it and choose Install with SmartTar.\n'
+    printf 'To change file types, open SmartTar and choose Default app for downloads.\n'
     printf 'This manual installation does not update itself. Run this setup again to get a new version.\n'
     printf 'If something does not work, check it with: python3 "%s/smarttar.py" --doctor\n' "$data_dir"
 }

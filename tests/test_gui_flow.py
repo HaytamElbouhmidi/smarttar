@@ -1,4 +1,4 @@
-"""SmartTar v1.0.0 checks of every window and choice, without a live desktop session."""
+"""SmartTar v1.1.0 checks of every window and choice, without a live desktop session."""
 
 import html
 import io
@@ -75,6 +75,8 @@ class WindowCase(unittest.TestCase):
             patch.object(smarttar, "system_libraries", return_value=None),
             patch.object(smarttar, "require_desktop_user"),
             patch.object(smarttar.os, "geteuid", return_value=1000),
+            # Model a writable desktop system independently of the test host.
+            patch.object(smarttar.os, "statvfs", return_value=os.statvfs(self.home)),
             patch.object(smarttar.subprocess, "Popen", side_effect=self.start),
         ):
             patcher.start()
@@ -432,6 +434,9 @@ class SystemStepTests(WindowCase):
             self.open(path, ("becomes a part of your whole system", "yes"), ("Calendar is installed", "ok"))
         self.assertEqual(run.call_args.args[0], ["pkexec", "/usr/bin/pacman", "-U", "--noconfirm", str(path)])
         self.assertFalse(run.call_args.kwargs["can_cancel"])
+        with patch.object(smarttar.os.statvfs, "return_value") as system:
+            system.f_flag = os.ST_RDONLY
+            self.open(path, ("This package is for Arch Linux and CachyOS", "cancel"))
         self.tools.remove("pacman")
         self.open(path, ("This package is for Arch Linux and CachyOS", "cancel"))
 
@@ -576,13 +581,38 @@ class HomeWindowTests(WindowCase):
         settings.parent.mkdir(parents=True)
         settings.write_text("{}")
         with patch.object(smarttar, "restore_association", side_effect=lambda **options: settings.unlink()) as restore:
-            self.desktop(("SmartTar opens your downloads", "no"), ("SmartTar no longer opens your downloads", "ok"))
+            self.desktop(("Common downloads", "restore"), ("Previous defaults restored", "ok"))
             smarttar.double_click_settings()
         restore.assert_called_once_with(keep_menu_entry=True)
         with patch.object(smarttar, "configure_association", return_value=True) as configure:
-            self.desktop(("SmartTar does not open your downloads right now", "yes"), ("SmartTar opens your downloads now", "ok"))
+            self.desktop(("SmartTar is off", "common"), ("SmartTar opens common downloads", "ok"))
             smarttar.double_click_settings()
+        self.assertIs(configure.call_args.kwargs["all_types"], False)
+
+    def test_all_types_requires_an_explicit_menu_selection(self):
+        smarttar.remember_choice()
+        with patch.object(smarttar, "configure_association", return_value=True) as configure:
+            menu = self.home_window(
+                ("What would", "setup"), ("programs and shell scripts", "cancel"),
+                ("What would", "setup"), ("Default app for downloads", "all"),
+                ("SmartTar opens all supported file types", "ok"), ("What would", "cancel"),
+            )
+        self.assertIn("Default app for downloads", menu.windows[0][2])
+        self.assertIn("All supported file types", menu.windows[1][2])
+        self.assertNotIn("restore", menu.windows[1][2])
         configure.assert_called_once()
+        self.assertIs(configure.call_args.kwargs["all_types"], True)
+
+    def test_all_types_can_be_cancelled_without_rewriting_defaults(self):
+        settings = smarttar.association_settings()
+        settings.parent.mkdir(parents=True)
+        settings.write_text(json.dumps({"extra": {"application/java-archive": {"previous_default": "java.desktop"}}}))
+        with patch.object(smarttar, "configure_association") as configure, patch.object(smarttar, "restore_association") as restore:
+            menu = self.desktop(("Current setting is All supported file types", "cancel"))
+            smarttar.double_click_settings()
+        self.assertIn("restore", menu.windows[0][2])
+        configure.assert_not_called()
+        restore.assert_not_called()
 
 
 class ProgressTests(unittest.TestCase):

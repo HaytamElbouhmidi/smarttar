@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SmartTar v1.0.0, an easy installer for downloaded Linux apps on KDE."""
+"""SmartTar v1.1.0, an easy installer for downloaded Linux apps on KDE."""
 
 # Copyright (c) 2026 Haytam Elbouhmidi
 # SPDX-License-Identifier: MIT
@@ -10,6 +10,7 @@ import argparse
 import bz2
 import dataclasses
 import errno
+import fcntl
 import gzip
 import hashlib
 import html
@@ -42,7 +43,7 @@ except ImportError:  # Python 3.13 and older use the zstd program instead.
     zstd = None
 
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 DESKTOP_ID = "smarttar-handler.desktop"
 ICON_NAME = "smarttar"
 SYSTEM_SCRIPT = Path("/usr/lib/smarttar/smarttar.py")
@@ -71,15 +72,18 @@ MORE_MIME_TYPES = (
 )
 MIME_TYPES = (MIME_TYPE, *APPIMAGE_MIME_TYPES, *MORE_MIME_TYPES)
 
-# SmartTar is offered for these too, but never takes them from another app.
+# Available through Open With, or as defaults when the user selects all types.
 OFFERED_MIME_TYPES = (
     "application/x-7z-compressed",
     "application/vnd.rar",
+    "application/vnd.ms-cab-compressed",
+    "application/x-ustar",
     "application/x-lzip-compressed-tar",
     "application/x-lz4-compressed-tar",
     "application/x-tarz",
     "application/gzip",
     "application/x-xz",
+    "application/x-lzma",
     "application/x-bzip2",
     "application/zstd",
     "application/vnd.flatpak.ref",
@@ -89,19 +93,28 @@ OFFERED_MIME_TYPES = (
     "application/vnd.snap",
     "application/vnd.microsoft.portable-executable",
     "application/x-msdownload",
+    "application/x-dosexec",
+    "application/x-ms-ne-executable",
     "application/x-msi",
     "application/msix",
+    "application/appx",
     "application/x-apple-diskimage",
+    "application/x-xar",
     "application/vnd.android.package-archive",
+    "application/vnd.efi.iso",
+    "application/vnd.efi.img",
     "application/x-partial-download",
 )
-# The right-click action also covers files that desktops treat as programs or text.
+# Advertise programs and scripts in the personal launcher only after opting in.
 RIGHT_CLICK_MIME_TYPES = (
     "application/x-executable",
     "application/x-pie-executable",
     "application/x-sharedlib",
     "application/x-shellscript",
+    "text/x-shellscript",
 )
+EXTRA_MIME_TYPES = (*OFFERED_MIME_TYPES, *RIGHT_CLICK_MIME_TYPES)
+ALL_MIME_TYPES = (*MIME_TYPES, *EXTRA_MIME_TYPES)
 
 MAX_ARCHIVE_BYTES = 8 * 1024 * 1024 * 1024
 MAX_EXPANDED_BYTES = 16 * 1024 * 1024 * 1024
@@ -2745,8 +2758,9 @@ def desktop_quote(value: str) -> str:
     return '"' + desktop_string(value) + '"'
 
 
-def handler_fields(exec_line: str) -> list[str]:
+def handler_fields(exec_line: str, *, all_types: bool = False) -> list[str]:
     """The menu entry for SmartTar itself, which also opens downloads."""
+    types = ALL_MIME_TYPES if all_types else (*MIME_TYPES, *OFFERED_MIME_TYPES)
     return [
         "[Desktop Entry]",
         "Type=Application",
@@ -2758,7 +2772,7 @@ def handler_fields(exec_line: str) -> list[str]:
         f"Icon={ICON_NAME}",
         "Terminal=false",
         "Categories=System;PackageManager;",
-        f"MimeType={';'.join((*MIME_TYPES, *OFFERED_MIME_TYPES))};",
+        f"MimeType={';'.join(types)};",
         "InitialPreference=0",
         "TryExec=python3",
     ]
@@ -2770,7 +2784,7 @@ def write_desktop_file(
 ) -> None:
     desktop_string(exec_line)
     if handler:
-        lines = handler_fields(exec_line)
+        lines = handler_fields(exec_line, all_types=all_types_selected())
     else:
         details = details or AppDetails()
         lines = [
@@ -3304,8 +3318,7 @@ def default_line(path: Path, mime_type: str = MIME_TYPE) -> str | None:
     return None
 
 
-def write_default_line(path: Path, replacement: str | None, mime_type: str = MIME_TYPE) -> None:
-    lines = path.read_text(encoding="utf-8").splitlines(keepends=True) if path.exists() else []
+def replace_default(lines: list[str], replacement: str | None, mime_type: str) -> None:
     section = False
     section_start = None
     insert_at = len(lines)
@@ -3343,6 +3356,16 @@ def write_default_line(path: Path, replacement: str | None, mime_type: str = MIM
                 lines[insert_at - 1] += "\n"
             lines.insert(insert_at, replacement)
 
+
+def write_default_line(path: Path, replacement: str | None, mime_type: str = MIME_TYPE) -> None:
+    write_default_lines(path, {mime_type: replacement})
+
+
+def write_default_lines(path: Path, replacements: dict[str, str | None]) -> None:
+    """Write each desktop's preferences once, even when all file types change."""
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True) if path.exists() else []
+    for mime_type, replacement in replacements.items():
+        replace_default(lines, replacement, mime_type)
     new_text = "".join(lines)
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary = tempfile.mkstemp(prefix=".smarttar-mime-", dir=path.parent)
@@ -3381,7 +3404,10 @@ def association_settings() -> Path:
 def association_records(saved: dict, *, create: bool) -> list[tuple[str, dict]]:
     """List what is remembered for each file type, in the layout that earlier versions wrote."""
     records = [(MIME_TYPE, saved)]
-    for section, mime_types in (("appimage", APPIMAGE_MIME_TYPES), ("types", MORE_MIME_TYPES)):
+    sections = [("appimage", APPIMAGE_MIME_TYPES), ("types", MORE_MIME_TYPES)]
+    if "extra" in saved:
+        sections.append(("extra", EXTRA_MIME_TYPES))
+    for section, mime_types in sections:
         stored = saved.setdefault(section, {}) if create else saved.get(section, {})
         records.extend(
             (mime_type, stored.setdefault(mime_type, {}) if create else stored[mime_type])
@@ -3390,46 +3416,68 @@ def association_records(saved: dict, *, create: bool) -> list[tuple[str, dict]]:
     return records
 
 
-def configure_association(script_path: Path) -> bool:
+@contextmanager
+def association_lock():
+    """Keep concurrent setup and restore requests from overwriting the original defaults."""
     require_desktop_user()
+    folder = association_settings().parent
+    folder.mkdir(parents=True, exist_ok=True)
+    descriptor = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(descriptor)
+
+
+@association_lock()
+def configure_association(script_path: Path, *, all_types: bool | None = None) -> bool:
+    """Use common downloads on first setup. Keep the user's selection on a repeat setup."""
     if shutil.which("xdg-mime") is None:
         raise SmartTarError("xdg-mime is required. Install xdg-utils first.")
     if shutil.which("kdialog") is None:
         raise SmartTarError("kdialog is required. Install the kdialog package first.")
     settings = association_settings()
     saved = json.loads(settings.read_text(encoding="utf-8")) if settings.exists() else {}
+    if all_types is True:
+        saved.setdefault("extra", {})
+    elif all_types is False and "extra" in saved:
+        restore_defaults([(kind, record) for kind, record in association_records(saved, create=False) if kind in EXTRA_MIME_TYPES])
+        del saved["extra"]
     records = association_records(saved, create=True)
+    changes = {}
     for mime_type, record in records:
         if "previous_default" not in record:
             old = run_command("xdg-mime", "query", "default", mime_type)
             record["previous_default"] = old.stdout.strip() if old.returncode == 0 else ""
-        record.setdefault("overrides", {})
+        overrides = record.setdefault("overrides", {})
         for filename in association_names():
-            if filename not in record["overrides"]:
-                file_path = config_home() / filename
-                original_line = default_line(file_path, mime_type)
-                if filename == "mimeapps.list" and original_line is not None:
-                    if original_line.partition("=")[2].strip().split(";")[0] == DESKTOP_ID:
-                        previous = record["previous_default"]
-                        original_line = f"{mime_type}={previous};\n" if previous and previous != DESKTOP_ID else None
-                record["overrides"][filename] = {
-                    "previous_line": original_line,
-                    "file_existed": file_path.exists(),
-                }
-    settings.parent.mkdir(parents=True, exist_ok=True)
-    settings.write_text(json.dumps(saved, indent=2) + "\n", encoding="utf-8")
+            file_path = config_home() / filename
+            changes.setdefault(file_path, {})[mime_type] = f"{mime_type}={DESKTOP_ID};\n"
+            original_line = default_line(file_path, mime_type)
+            if filename in overrides:
+                # A different app chosen since setup becomes the new restore point.
+                if original_line and original_line.partition("=")[2].strip().split(";")[0] != DESKTOP_ID:
+                    overrides[filename]["previous_line"] = original_line
+                continue
+            if filename == "mimeapps.list" and original_line is not None:
+                if original_line.partition("=")[2].strip().split(";")[0] == DESKTOP_ID:
+                    previous = record["previous_default"]
+                    original_line = f"{mime_type}={previous};\n" if previous and previous != DESKTOP_ID else None
+            overrides[filename] = {
+                "previous_line": original_line,
+                "file_existed": file_path.exists(),
+            }
+    _write_file(settings, json.dumps(saved, indent=2) + "\n", ".smarttar-association-", True, mode=0o600)
     write_desktop_file(application_dir() / DESKTOP_ID, "SmartTar", handler_exec(script_path), handler=True, replace=True)
     if not package_installed():
         write_personal_extras(script_path)
-    for mime_type, record in records:
-        for filename in record["overrides"]:
-            if not valid_association_name(filename):
-                continue
-            write_default_line(config_home() / filename, f"{mime_type}={DESKTOP_ID};\n", mime_type)
+    for path, replacements in changes.items():
+        write_default_lines(path, replacements)
     for warning in refresh_kde_cache():
         print(f"Warning: {warning}", file=sys.stderr)
     recognized = True
-    for mime_type in MIME_TYPES:
+    for mime_type, _ in records:
         current = run_command("xdg-mime", "query", "default", mime_type)
         if not default_confirmed(mime_type, current):
             print(f"Warning: Default handler not confirmed for {mime_type}.", file=sys.stderr)
@@ -3442,8 +3490,14 @@ def chosen_types() -> set[str]:
     try:
         saved = json.loads(association_settings().read_text(encoding="utf-8"))
         return {mime_type for mime_type, record in association_records(saved, create=False) if record}
+    except FileNotFoundError:
+        return set() if choices_file().exists() else set(MIME_TYPES)
     except (OSError, ValueError, AttributeError):
         return set(MIME_TYPES)
+
+
+def all_types_selected() -> bool:
+    return not chosen_types().isdisjoint(EXTRA_MIME_TYPES)
 
 
 def default_confirmed(mime_type: str, answer: subprocess.CompletedProcess[str]) -> bool:
@@ -3460,59 +3514,69 @@ def desktop_knows_type(mime_type: str) -> bool:
     return any(os.path.isfile(folder / f"{mime_type}.xml") for folder in lists)
 
 
+def restore_defaults(records: list[tuple[str, dict]]) -> None:
+    created_files = set()
+    changes = {}
+    for mime_type, association in records:
+        if "overrides" in association:
+            for filename, record in association["overrides"].items():
+                if not valid_association_name(filename):
+                    continue
+                path = config_home() / filename
+                if not record.get("file_existed"):
+                    created_files.add(path)
+                current_line = default_line(path, mime_type)
+                if current_line is None:
+                    continue
+                current_ids = [item for item in current_line.partition("=")[2].strip().split(";") if item]
+                if DESKTOP_ID not in current_ids:
+                    continue
+                if current_ids == [DESKTOP_ID]:
+                    changes.setdefault(path, {})[mime_type] = record.get("previous_line")
+                else:
+                    remaining = [item for item in current_ids if item != DESKTOP_ID]
+                    changes.setdefault(path, {})[mime_type] = f"{mime_type}={';'.join(remaining)};\n"
+        else:
+            current = run_command("xdg-mime", "query", "default", mime_type)
+            previous = association.get("previous_default", "")
+            if current.stdout.strip() == DESKTOP_ID and previous and previous != DESKTOP_ID:
+                result = run_command("xdg-mime", "default", previous, mime_type)
+                if result.returncode != 0:
+                    raise SmartTarError(f"Could not restore the previous handler: {previous}")
+    for path, replacements in changes.items():
+        write_default_lines(path, replacements)
+    for path in created_files:
+        if path.exists() and path.read_text(encoding="utf-8").strip() in ("", "[Default Applications]"):
+            path.unlink()
+
+
+@association_lock()
 def restore_association(keep_menu_entry: bool = False) -> None:
-    require_desktop_user()
     settings = association_settings()
     app_file = application_dir() / DESKTOP_ID
     if settings.exists():
         saved = json.loads(settings.read_text(encoding="utf-8"))
-        created_files = set()
-        for mime_type, association in association_records(saved, create=False):
-            if "overrides" in association:
-                for filename, record in association["overrides"].items():
-                    if not valid_association_name(filename):
-                        continue
-                    path = config_home() / filename
-                    if not record.get("file_existed"):
-                        created_files.add(path)
-                    current_line = default_line(path, mime_type)
-                    if current_line is None:
-                        continue
-                    current_ids = [item for item in current_line.partition("=")[2].strip().split(";") if item]
-                    if DESKTOP_ID not in current_ids:
-                        continue
-                    if current_ids == [DESKTOP_ID]:
-                        write_default_line(path, record.get("previous_line"), mime_type)
-                    else:
-                        remaining = [item for item in current_ids if item != DESKTOP_ID]
-                        write_default_line(path, f"{mime_type}={';'.join(remaining)};\n", mime_type)
-            else:
-                current = run_command("xdg-mime", "query", "default", mime_type)
-                previous = association.get("previous_default", "")
-                if current.stdout.strip() == DESKTOP_ID and previous and previous != DESKTOP_ID:
-                    result = run_command("xdg-mime", "default", previous, mime_type)
-                    if result.returncode != 0:
-                        raise SmartTarError(f"Could not restore the previous handler: {previous}")
-        for path in created_files:
-            if path.exists() and path.read_text(encoding="utf-8").strip() in ("", "[Default Applications]"):
-                path.unlink()
+        restore_defaults(association_records(saved, create=False))
     for path in (settings, choices_file(), *(() if keep_menu_entry else (app_file, *personal_extras()))):
         if path.is_file() and not path.is_symlink():
             path.unlink()
+    if keep_menu_entry:
+        refresh_handler(update_cache=False)
     for warning in refresh_kde_cache():
         print(f"Warning: {warning}", file=sys.stderr)
 
 
-def refresh_handler() -> None:
+def refresh_handler(*, update_cache: bool = True) -> None:
     """Bring this account's own SmartTar menu entry up to date after an update of SmartTar."""
     app_file = application_dir() / DESKTOP_ID
     try:
         fields, count = desktop_fields(app_file)
         command = fields.get("Exec", "")
         ours = command == handler_exec(Path(__file__).resolve()) and count == 1
-        if ours and app_file.read_text(encoding="utf-8") != "\n".join(handler_fields(command)) + "\n":
+        if ours and app_file.read_text(encoding="utf-8") != "\n".join(handler_fields(command, all_types=all_types_selected())) + "\n":
             write_desktop_file(app_file, "SmartTar", command, handler=True, replace=True)
-            refresh_kde_cache()
+            if update_cache:
+                refresh_kde_cache()
     except (OSError, ValueError, SmartTarError):
         pass  # A missing or customized entry is left alone.
 
@@ -3547,7 +3611,7 @@ def right_click_action(command: str) -> str:
         "[Desktop Entry]",
         "Type=Service",
         "X-KDE-ServiceTypes=KonqPopupMenu/Plugin",
-        f"MimeType={';'.join((*MIME_TYPES, *OFFERED_MIME_TYPES, *RIGHT_CLICK_MIME_TYPES))};",
+        f"MimeType={';'.join(ALL_MIME_TYPES)};",
         "Actions=installWithSmartTar;",
         "X-KDE-Priority=TopLevel",
         "X-KDE-RequiredNumberOfUrls=1",
@@ -4849,7 +4913,7 @@ def home() -> None:
         ("open", "Install an app that I downloaded"),
         ("apps", "Open or remove my apps"),
         ("which", "Which file should I download?"),
-        ("setup", "Change what a double-click on a download does"),
+        ("setup", "Default app for downloads"),
     ]
     while True:
         selection = choose(page("What would you like to do?"), options)
@@ -4884,30 +4948,39 @@ def explain_downloads() -> None:
 
 
 def double_click_settings() -> None:
-    if not association_settings().exists():
-        text = page("SmartTar does not open your downloads right now", "If you turn this on, you can double-click a downloaded app to install it.")
-        if ask(text, "Turn it on") == "yes":
-            turn_on_double_click()
-        return
-    text = page("SmartTar opens your downloads", "When you double-click a downloaded app, SmartTar offers to install it.",
-                "If you turn this off, your downloads open with the same apps as before. The apps that you installed stay.")
-    answer = ask(text, "Keep it on", "Turn it off")
-    if answer == "yes":
-        turn_on_double_click()
-    elif answer == "no":
+    enabled = association_settings().exists()
+    common = ("common", "Common downloads")
+    everything = ("all", "All supported file types")
+    options = [common, everything]
+    if enabled:
+        if all_types_selected():
+            options.reverse()
+        current = f"Current setting is {options[0][1]}."
+        options.append(("restore", "Restore previous defaults"))
+    else:
+        current = "SmartTar is off for double-clicks."
+    selection = choose(page(
+        "Default app for downloads", current,
+        "Common downloads include TAR, ZIP, AppImage, DEB and RPM. All supported file types also include programs and shell scripts.",
+    ), options)
+    if selection in ("common", "all"):
+        turn_on_double_click(all_types=selection == "all")
+    elif selection == "restore" and enabled:
         restore_association(keep_menu_entry=True)
         remember_choice()
-        notify(page("SmartTar no longer opens your downloads", "You can still start SmartTar from your app menu and choose a file there."))
+        notify(page("Previous defaults restored", "You can still open SmartTar from your app menu or right-click a download and choose Install with SmartTar."))
 
 
-def turn_on_double_click() -> None:
-    if configure_association(SYSTEM_SCRIPT if package_installed() else Path(__file__).resolve()):
+def turn_on_double_click(*, all_types: bool | None = None) -> None:
+    script = SYSTEM_SCRIPT if package_installed() else Path(__file__).resolve()
+    if configure_association(script, all_types=all_types):
         notify(page(
-            "SmartTar opens your downloads now", "Double-click a downloaded app and SmartTar offers to install it. ZIP files without an app still open in your normal archive app.",
-            "AppImages sometimes start directly. Right-click them and choose Install with SmartTar.",
+            "SmartTar opens all supported file types" if all_types else "SmartTar opens common downloads",
+            "Double-click a download to see your options. SmartTar asks before installing an app.",
+            "If a file starts directly, right-click it and choose Install with SmartTar.",
         ))
     else:
-        notify(page("This did not work completely", "Your desktop did not confirm the change. Log out and back in, then try again."))
+        notify(page("Some defaults could not be confirmed", "Log out and back in, then check Default app for downloads in SmartTar."))
 
 
 def choices_file() -> Path:
@@ -5061,6 +5134,9 @@ def doctor() -> int:
     if packaged:
         print("Package command: " + ("available" if package_installed() else "MISSING OR NOT EXECUTABLE"))
         healthy = healthy and package_installed()
+    chosen = chosen_types()
+    expanded = not chosen.isdisjoint(EXTRA_MIME_TYPES)
+    expected_types = ALL_MIME_TYPES if expanded else MIME_TYPES
     handler_ok = handler.is_file()
     exec_ok = False
     try:
@@ -5068,7 +5144,7 @@ def doctor() -> int:
             fields, exec_count = desktop_fields(handler)
             expected = f"{SYSTEM_COMMAND} %f" if packaged else f"python3 {desktop_quote(str(installed_script))} %f"
             exec_ok = exec_count == 1 and fields.get("Exec") == expected
-            handler_ok = fields.get("Type") == "Application" and all(mime_type in fields.get("MimeType", "").split(";") for mime_type in MIME_TYPES)
+            handler_ok = fields.get("Type") == "Application" and set(expected_types) <= set(fields.get("MimeType", "").split(";"))
             if packaged and handler == user_handler and not exec_ok:
                 print("User handler shadows the system package. Run smarttar --migrate to review migration.")
         else:
@@ -5081,9 +5157,8 @@ def doctor() -> int:
     healthy = healthy and handler_ok and exec_ok
 
     query_ok = bool(available["xdg-mime"])
-    chosen = chosen_types()
     if available["xdg-mime"]:
-        for mime_type in MIME_TYPES:
+        for mime_type in expected_types:
             try:
                 result = run_command("xdg-mime", "query", "default", mime_type)
                 current = result.stdout.strip()
@@ -5095,7 +5170,10 @@ def doctor() -> int:
                 query_ok = False
                 print(f"Default association query failed ({mime_type}): " + repr(str(exc)))
         if not query_ok:
-            print("Some downloads open with another app. Run smarttar --setup to let SmartTar open all of them.")
+            setup = "--setup-all" if expanded else "--setup"
+            print(f"Some downloads open with another app. Run smarttar {setup} to reapply your selection.")
+        elif not chosen:
+            print("Double-click is turned off for this account.")
         elif not set(MIME_TYPES) <= chosen:
             print("SmartTar can open more kinds of downloads now. Run smarttar --setup to turn this on.")
     else:
@@ -5173,7 +5251,9 @@ def main() -> int:
     parser.add_argument("--list", action="store_true", help="list the apps that SmartTar installed")
     parser.add_argument("--remove", metavar="APP", help="remove an installed app after asking")
     parser.add_argument("--yes", action="store_true", help="with --remove, do not ask first")
-    parser.add_argument("--setup", action="store_true", help="open supported downloads with SmartTar when they are double-clicked")
+    setup = parser.add_mutually_exclusive_group()
+    setup.add_argument("--setup", action="store_true", help="use common downloads or reapply the current selection")
+    setup.add_argument("--setup-all", action="store_true", help="make SmartTar the default for all supported types, including programs and shell scripts")
     parser.add_argument("--migrate", action="store_true", help="switch this account to the installed system package without changing existing defaults")
     parser.add_argument("--doctor", action="store_true", help="check the setup without making changes")
     parser.add_argument("--restore-association", action="store_true", help="give downloads back to the apps that opened them before SmartTar")
@@ -5189,11 +5269,11 @@ def main() -> int:
                 return 2
             print("SmartTar now uses the system package. Keep its signed repository enabled to receive normal system updates.")
             return 0
-        elif args.setup:
-            recognized = configure_association(Path(__file__).resolve())
+        elif args.setup or args.setup_all:
+            recognized = configure_association(Path(__file__).resolve(), all_types=True if args.setup_all else None)
             if recognized:
-                print("SmartTar now opens supported downloads when you double-click them.")
-                print("If your file manager runs an AppImage directly, right-click it and choose Install with SmartTar.")
+                print("SmartTar is the default for all supported file types." if all_types_selected() else "SmartTar opens common downloads.")
+                print("If a file starts directly, right-click it and choose Install with SmartTar.")
             else:
                 print("SmartTar association was saved, but activation is not confirmed.")
                 print("Run the installed smarttar.py with --doctor to check the current session.")

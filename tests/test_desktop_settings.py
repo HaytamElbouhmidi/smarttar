@@ -1,4 +1,4 @@
-"""SmartTar v1.0.0 checks for menu entries, the right-click action and what happens after an update."""
+"""SmartTar v1.1.0 checks for menu entries, the right-click action and what happens after an update."""
 
 import ast
 import io
@@ -64,11 +64,39 @@ class DesktopSettingsTests(unittest.TestCase):
         self.assertEqual([path for path in (self.handler, self.icon, self.action) if path.exists()], [])
 
     def test_turning_double_click_off_keeps_smarttar_in_the_menu(self):
-        smarttar.configure_association(self.script)
+        self.assertTrue(smarttar.configure_association(Path(smarttar.__file__).resolve(), all_types=True))
         smarttar.restore_association(keep_menu_entry=True)
         self.assertTrue(self.handler.is_file() and self.icon.is_file() and self.action.is_file())
         self.assertFalse(smarttar.association_settings().exists())
-        self.assertIsNone(smarttar.default_line(self.config / "mimeapps.list", "application/zip"))
+        for mime_type in smarttar.ALL_MIME_TYPES:
+            self.assertIsNone(smarttar.default_line(self.config / "mimeapps.list", mime_type))
+        self.assertNotIn("application/x-shellscript", self.handler.read_text())
+        self.assertIn("application/x-shellscript", self.action.read_text())
+
+    def test_all_types_survive_repeat_setup_migration_and_menu_refresh(self):
+        self.script.parent.mkdir(parents=True)
+        self.script.write_text("# SmartTar v1.1.0\n")
+        self.assertTrue(smarttar.configure_association(self.script, all_types=True))
+        self.assertTrue(smarttar.configure_association(self.script))
+        expected = {*smarttar.MIME_TYPES, *smarttar.OFFERED_MIME_TYPES, *smarttar.RIGHT_CLICK_MIME_TYPES}
+        self.assertEqual(smarttar.chosen_types(), expected)
+        fields, _ = smarttar.desktop_fields(self.handler)
+        self.assertEqual(set(fields["MimeType"].rstrip(";").split(";")), expected)
+        self.validate(self.handler)
+
+        self.packaged = True
+        with patch.object(smarttar, "SYSTEM_DESKTOP", self.script), redirect_stdout(io.StringIO()):
+            self.assertTrue(smarttar.migrate_to_package())
+        after_migration = self.handler.read_text()
+        self.assertIn("\nExec=/usr/bin/smarttar %f\n", after_migration)
+        self.assertIn("application/x-shellscript;", after_migration)
+        self.handler.write_text(after_migration.replace("Name=SmartTar\n", "Name=Old SmartTar\n"))
+        smarttar.refresh_handler()
+        self.assertEqual(self.handler.read_text(), after_migration)
+        self.assertEqual(smarttar.chosen_types(), expected)
+        self.assertTrue(smarttar.configure_association(smarttar.SYSTEM_SCRIPT, all_types=False))
+        self.assertNotIn("application/x-shellscript", self.handler.read_text())
+        self.assertIn("application/x-7z-compressed;", self.handler.read_text())
 
     def test_package_uses_its_own_icon_and_right_click_action(self):
         self.packaged = True

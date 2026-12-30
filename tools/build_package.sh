@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# SmartTar v1.0.0 checked-source Arch package build
+# SmartTar v1.1.0 checked-source Arch package build
 set -euo pipefail
 
-build_helper_version=1.0.0
+build_helper_version=1.1.0
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 project_dir="$(cd -- "$script_dir/.." && pwd)"
 prepare_only=false
@@ -85,7 +85,7 @@ install -m 644 "$project_dir/packaging/arch/smarttar-right-click.desktop" "$buil
 install -m 644 "$project_dir/packaging/arch/smarttar.svg" "$build_workspace/source/smarttar.svg"
 install -m 644 "$project_dir/packaging/arch/README.install" "$build_workspace/source/README.install"
 
-release_epoch="${SOURCE_DATE_EPOCH:-1797984000}"
+release_epoch="${SOURCE_DATE_EPOCH:-1798502400}"
 if [[ ! "$release_epoch" =~ ^[0-9]+$ ]]
 then
     printf 'SOURCE_DATE_EPOCH must be a nonnegative integer.\n' >&2

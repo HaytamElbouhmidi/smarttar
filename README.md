@@ -6,7 +6,7 @@
 
 **Install downloaded Linux apps with a few clicks.**
 
-Version 1.0.0 for CachyOS and Arch Linux with KDE Plasma or DEsk
+Version 1.1.0 for CachyOS and Arch Linux with KDE Plasma or DEsk
 
 On Windows you download a file, double-click it and click Install. I built SmartTar so that it works the same way on Linux. You do not need to know what a `.tar.gz` is, and you do not need the terminal for everyday use.
 
@@ -47,7 +47,7 @@ curl -fsSL https://raw.githubusercontent.com/HaytamElbouhmidi/smarttar/main/inst
 
 **Steam Deck.** Use the normal line from above in Desktop Mode. The setup notices SteamOS and installs SmartTar for your account only. I have not tested this on a real Steam Deck yet.
 
-**Already using an earlier SmartTar?** Version 1.0.0 arrives with your next normal system update. Then open any `.tar.gz` or AppImage with SmartTar once. After that it also shows up in your app menu and offers to open the new file types. Your installed apps stay where they are.
+**Already using an earlier SmartTar?** If you use the signed update source, you get new versions through your system updates once they are published. Your installed apps stay where they are. The new [double-click setting](#choose-what-opens-with-smarttar) is optional.
 
 </details>
 
@@ -74,7 +74,7 @@ Once the conflict is resolved, run the [setup line](#set-it-up-once) again. It i
 
 ## Use it
 
-**1. Open your download.** Double-click it in Dolphin, the file manager. For an `.AppImage`, right-click it and choose **Install with SmartTar**, because KDE wants to start these files right away instead of installing them. The right-click works for every other download too.
+**1. Open your download.** In Dolphin, right-click the file and choose **Install with SmartTar**. You can also double-click files that you have set to open with SmartTar. KDE may run AppImages, programs and scripts directly on a double-click, so use the right-click action for those.
 
 **2. Click Install.** SmartTar looks inside the download, finds the app with its name, version and icon, and asks before it changes anything.
 
@@ -82,12 +82,20 @@ Once the conflict is resolved, run the [setup line](#set-it-up-once) again. It i
 
 ![SmartTar after installing an app, with a button to open it](docs/screenshots/02-installed.png)
 
+### Choose what opens with SmartTar
+
+Open **SmartTar** from your app menu and choose **Default app for downloads**. Your choice applies to every folder in your account.
+
+- Choose **All supported file types** to include `.7z`, `.rar`, `.flatpakref`, `.jar` and more. This also makes SmartTar the default for Linux programs and shell scripts.
+- Choose **Common downloads** for AppImages, tar archives such as `.tar.gz` and `.tar.xz`, ZIP files, `.deb` and `.rpm` packages. Switching back restores the previous apps for the extra types.
+- Choose **Restore previous defaults** to undo SmartTar's changes. Any apps you chose later in System Settings stay in place.
+
 ### Your apps in one place
 
 Start SmartTar from your app menu to open or remove your apps, to choose a downloaded file yourself, or to look up which file to download.
 
 <p>
-  <img src="docs/screenshots/07-home.png" width="49%" alt="The SmartTar window with its four choices">
+  <img src="docs/screenshots/07-home.png" width="49%" alt="The SmartTar main window">
   <img src="docs/screenshots/08-my-apps.png" width="49%" alt="The list of installed apps">
 </p>
 
@@ -131,7 +139,7 @@ SmartTar also unpacks `.7z`, `.rar`, `.tar`, `.gz` and other archives. Themes an
 
 **The app does not open.** Start it from SmartTar with **Open or remove my apps**. If something is missing, SmartTar tells you what it is and offers to install it when your system has it. Some apps only work on the system they were made for. In that case look for a Flathub version or an AppImage.
 
-**A double-click still opens another app.** Open SmartTar, choose **Change what a double-click on a download does** and turn it on. Close Dolphin and open it again. The right-click **Install with SmartTar** always works.
+**A double-click still opens another app.** Check [which files you chose](#choose-what-opens-with-smarttar), then close Dolphin and open it again. To open just one file, right-click it and choose **Install with SmartTar**.
 
 **Do my apps update themselves?** Only if the app has its own updater or came from Flathub. The normal system updates update SmartTar, not the apps that you installed with it.
 

@@ -1,6 +1,6 @@
 # Package publishing and signing
 
-SmartTar v1.0.0
+SmartTar v1.1.0
 
 This guide covers the SmartTar update channel. Normal installation and use are described in the [README](../README.md).
 
@@ -49,9 +49,9 @@ Key replacement is a separate trust change. Document the old and new full finger
 The workflow is **Publish SmartTar packages**, defined in [publish-packages.yml](../.github/workflows/publish-packages.yml).
 
 1. Finish reviewing the release, merge its changes into `main`, and check that application and package validation have passed for the intended source commit.
-2. Complete the [version checklist](#version-checklist) and confirm that the application version, package recipe, and changelog agree. For version 1.0.0, the stable tag is `v1.0.0`.
+2. Complete the [version checklist](#version-checklist) and confirm that the application version, package recipe, and changelog agree. For version 1.1.0, the stable tag is `v1.1.0`.
 3. Create and push that tag so it resolves to the reviewed commit on `main`. Record the full commit identifier. Do not move an existing published release tag to different code.
-4. Open the repository's **Actions** tab and select **Publish SmartTar packages**. Pushing the tag starts it automatically. To start or repeat the release manually, select **Run workflow**, choose branch **main**, and enter the tag, for example `v1.0.0`, in **release_tag**. The tag must already exist.
+4. Open the repository's **Actions** tab and select **Publish SmartTar packages**. Pushing the tag starts it automatically. To start or repeat the release manually, select **Run workflow**, choose branch **main**, and enter the tag, for example `v1.1.0`, in **release_tag**. The tag must already exist.
 5. Wait for the whole workflow to pass, including the checks of the published public repository. A completed build or signing step alone does not prove the update channel works.
 6. Download the **smarttar-release-verification** artifact from the successful run and keep its release evidence. Only then announce that the package update is available.
 7. Remove the note about the missing package under **Set it up once** in the README and the status line in the changelog, add the release record to `docs/releases/`, and create the release page on GitHub.
@@ -81,7 +81,7 @@ The current build and validation scripts intentionally pin the release they test
 
 Reset `pkgrel` to `1` for a new application version. If a package-only revision is deliberately supported later, update every hardcoded release-number check along with the recipe. Review version matches individually. Preserve older-version migration fixtures, historical benchmark records, and screenshot provenance instead of applying a blind replacement.
 
-Run the full application matrix, the window walk-through and the Arch package checks after these edits. The live check installs the retained signed production package of version 0.4.0 and updates it with a normal `pacman -Syu`. The synthetic older-version test remains a separate regression check.
+Run the full application matrix, the window walk-through and the Arch package checks after these edits. The live check installs the retained signed production package of version 1.0.0 and updates it with a normal `pacman -Syu`. The synthetic older-version test remains a separate regression check.
 
 ## Build and installed layout
 
@@ -90,7 +90,7 @@ The package recipe is `packaging/arch/PKGBUILD.in`. `tools/build_package.sh` bun
 From a clean, reviewed checkout in an Arch-compatible build environment:
 
 ```bash
-bash tools/build_package.sh artifacts/package-v1.0.0
+bash tools/build_package.sh artifacts/package-v1.1.0
 ```
 
 Use a new output directory. The helper refuses to overwrite its package output. Its `--prepare-only` option prepares the checksummed source and recipe without invoking `makepkg`.
@@ -118,7 +118,7 @@ Keep the repository's testing status honest. Automated installation in an isolat
 
 The workflow checks actual public HTTPS downloads after publishing, including the package, repository database, manifest, and their signatures. `tools/test_live_repository.sh` then uses the real bootstrap helper in a disposable Arch container, installs from that public repository, and verifies normal-user migration and preservation of existing apps and preferences.
 
-The live check then obtains the retained signed v0.4.0 package from the original distribution commit, checks its recorded SHA-256 and requires a trusted package signature in the disposable container. A normal Pacman system update has to bring it to the new version. The transition from a synthetic `0.3.0` package is tested separately with a disposable signing key. Version 0.4.1 was a source update only and was never published as a package.
+The live check then obtains the retained signed v1.0.0 package from the original distribution commit, checks its recorded SHA-256 and requires a trusted package signature in the disposable container. A normal Pacman system update has to bring it to the new version. The transition from a synthetic `0.3.0` package is tested separately with a disposable signing key. Version 0.4.1 was a source update only and was never published as a package.
 
 ### Verified v1.0.0 release
 

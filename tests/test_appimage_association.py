@@ -1,4 +1,4 @@
-"""SmartTar v1.0.0 file type setup, upgrade and rollback checks."""
+"""SmartTar v1.1.0 file type setup, upgrade and rollback checks."""
 
 import json
 import os
@@ -59,8 +59,8 @@ class AppImageAssociationTests(unittest.TestCase):
         (self.config / "mimeapps.list").write_text(original)
         return original
 
-    def configure(self):
-        return smarttar.configure_association(self.root / "SmartTar path/smarttar.py")
+    def configure(self, **options):
+        return smarttar.configure_association(self.root / "SmartTar path/smarttar.py", **options)
 
     def test_handler_advertises_only_download_types(self):
         self.initial_preferences()
@@ -78,7 +78,7 @@ class AppImageAssociationTests(unittest.TestCase):
         original = self.initial_preferences()
         self.configure()
         changed = (self.config / "mimeapps.list").read_text()
-        for mime_type in smarttar.OFFERED_MIME_TYPES:
+        for mime_type in smarttar.EXTRA_MIME_TYPES:
             self.assertNotIn(mime_type + "=", changed)
         self.assertIn("text/plain=org.kde.kate.desktop;\n", changed)
         self.assertIn("application/zip", smarttar.MIME_TYPES)
@@ -86,6 +86,46 @@ class AppImageAssociationTests(unittest.TestCase):
             self.assertNotIn(mime_type, smarttar.MIME_TYPES)
         smarttar.restore_association()
         self.assertEqual((self.config / "mimeapps.list").read_text(), original)
+
+    def test_switching_back_to_standard_restores_only_the_extra_types(self):
+        generic = self.config / "mimeapps.list"
+        kde = self.config / "kde-mimeapps.list"
+        original = self.initial_preferences() + "application/x-7z-compressed=ark.desktop;fallback.desktop;\n"
+        kde_original = "[Default Applications]\napplication/x-shellscript=org.kde.kate.desktop;\n"
+        generic.write_text(original)
+        kde.write_text(kde_original)
+        self.assertTrue(self.configure())
+        standard = {path: path.read_bytes() for path in self.config.glob("*mimeapps.list")}
+        self.assertTrue(self.configure(all_types=True))
+        self.assertEqual(smarttar.chosen_types(), set(smarttar.ALL_MIME_TYPES))
+        for path in standard:
+            for mime_type in smarttar.ALL_MIME_TYPES:
+                with self.subTest(path=path.name, mime_type=mime_type):
+                    self.assertEqual(smarttar.default_line(path, mime_type), f"{mime_type}={smarttar.DESKTOP_ID};\n")
+        self.assertTrue(self.configure(all_types=False))
+        self.assertEqual(smarttar.chosen_types(), set(smarttar.MIME_TYPES))
+        for path, contents in standard.items():
+            self.assertEqual(path.read_bytes(), contents)
+        smarttar.restore_association()
+        self.assertEqual(generic.read_text(), original)
+        self.assertEqual(kde.read_text(), kde_original)
+        self.assertFalse((self.config / "desk-mimeapps.list").exists())
+
+    def test_extra_types_keep_later_user_choices_across_multiple_opt_ins(self):
+        mimeapps = self.config / "mimeapps.list"
+        original = self.initial_preferences()
+        mimeapps.write_text(original + "application/java-archive=original.desktop;\n")
+        self.assertTrue(self.configure(all_types=True))
+        newer = "application/java-archive=newer.desktop;backup.desktop;\n"
+        smarttar.write_default_line(mimeapps, newer, "application/java-archive")
+        self.assertTrue(self.configure(all_types=False))
+        self.assertEqual(smarttar.default_line(mimeapps, "application/java-archive"), newer)
+        self.assertTrue(self.configure(all_types=True))
+        self.assertTrue(self.configure())
+        shell = "application/x-shellscript"
+        smarttar.write_default_line(mimeapps, f"{shell}={smarttar.DESKTOP_ID};editor.desktop;\n", shell)
+        smarttar.restore_association()
+        self.assertEqual(mimeapps.read_text(), original + newer + f"{shell}=editor.desktop;\n")
 
     def test_new_types_after_an_update_remember_their_own_previous_app(self):
         original = "[Default Applications]\napplication/zip=org.kde.ark.desktop;\napplication/x-xz-compressed-tar=special.desktop;\n"
@@ -100,6 +140,16 @@ class AppImageAssociationTests(unittest.TestCase):
         self.assertEqual(json.loads(settings.read_text())["types"]["application/zip"]["previous_default"], "org.kde.ark.desktop")
         smarttar.restore_association()
         self.assertEqual((self.config / "mimeapps.list").read_text().strip(), original.strip())
+
+    def test_reapply_remembers_the_latest_choice_in_system_settings(self):
+        self.initial_preferences()
+        self.assertTrue(self.configure())
+        config = self.config / "kde-mimeapps.list"
+        alternative = "application/zip=new.desktop;backup.desktop;\n"
+        smarttar.write_default_line(config, alternative, "application/zip")
+        self.assertTrue(self.configure(all_types=True))
+        smarttar.restore_association()
+        self.assertEqual(smarttar.default_line(config, "application/zip"), alternative)
 
     def test_answer_is_missing_only_for_types_the_desktop_does_not_know(self):
         nothing = subprocess.CompletedProcess([], 0, "\n", "")
@@ -200,9 +250,9 @@ class AppImageXdgTests(unittest.TestCase):
             self.assertIsNotNone(executable)
             (apps / previous).write_text(
                 "[Desktop Entry]\nType=Application\nName=Previous test handler\n"
-                f"Exec={executable} %f\nMimeType={';'.join(smarttar.MIME_TYPES)};\n"
+                f"Exec={executable} %f\nMimeType={';'.join(smarttar.ALL_MIME_TYPES)};\n"
             )
-            original = "[Default Applications]\n" + "".join(f"{mime_type}={previous};\n" for mime_type in smarttar.MIME_TYPES)
+            original = "[Default Applications]\n" + "".join(f"{mime_type}={previous};\n" for mime_type in smarttar.ALL_MIME_TYPES)
             (config / "mimeapps.list").write_text(original)
             environment = {
                 "XDG_CONFIG_HOME": str(config),
@@ -237,13 +287,18 @@ class AppImageXdgTests(unittest.TestCase):
 
             with patch.dict(os.environ, environment):
                 with patch.object(smarttar.shutil, "which", side_effect=dependencies):
-                    for mime_type in smarttar.MIME_TYPES:
+                    for mime_type in smarttar.ALL_MIME_TYPES:
                         self.assertEqual(query(mime_type), previous)
-                    self.assertTrue(smarttar.configure_association(Path(smarttar.__file__).resolve()))
-                    for mime_type in smarttar.MIME_TYPES:
+                    script = Path(smarttar.__file__).resolve()
+                    self.assertTrue(smarttar.configure_association(script))
+                    for mime_type in smarttar.ALL_MIME_TYPES:
+                        expected = smarttar.DESKTOP_ID if mime_type in smarttar.MIME_TYPES else previous
+                        self.assertEqual(query(mime_type), expected, mime_type)
+                    self.assertTrue(smarttar.configure_association(script, all_types=True))
+                    for mime_type in smarttar.ALL_MIME_TYPES:
                         self.assertEqual(query(mime_type), smarttar.DESKTOP_ID)
                     smarttar.restore_association()
-                    for mime_type in smarttar.MIME_TYPES:
+                    for mime_type in smarttar.ALL_MIME_TYPES:
                         self.assertEqual(query(mime_type), previous)
             self.assertEqual((config / "mimeapps.list").read_text(), original)
 
