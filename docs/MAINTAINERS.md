@@ -120,6 +120,12 @@ The workflow checks actual public HTTPS downloads after publishing, including th
 
 The live check then obtains the retained signed v1.0.0 package from the original distribution commit, checks its recorded SHA-256 and requires a trusted package signature in the disposable container. A normal Pacman system update has to bring it to the new version. The transition from a synthetic `0.3.0` package is tested separately with a disposable signing key. Version 0.4.1 was a source update only and was never published as a package.
 
+### Verified v1.1.0 release
+
+On December 30, 2026, the [publication workflow](https://github.com/HaytamElbouhmidi/smarttar/actions/runs/52864517216) verified all three public signatures, installed the signed package and checked all 23 files. A normal `pacman -Syu` upgraded the signed 1.0.0-1 package to 1.1.0-1. Running the account migration twice preserved apps, shortcuts, defaults and the restore record.
+
+The [virtual KDE walkthrough](https://github.com/HaytamElbouhmidi/smarttar/actions/runs/52864140834) selected **All supported file types** and checked the desktop defaults for 7-Zip, Flatpak references, Java archives and shell scripts. The [verification record](releases/v1.1.0-verification.json) identifies the source, package and test environment. Testing on a physical CachyOS desktop is still open.
+
 ### Verified v1.0.0 release
 
 The [production verification run](https://github.com/HaytamElbouhmidi/smarttar/actions/runs/51479730144) passed on December 24, 2026 (UTC). It verified the signatures of the public package, database and manifest, installed `1.0.0-1` with the setup helper and its real dependencies, checked all 23 package files and ran the migration of a normal user twice without losing apps, shortcuts or settings. It then installed the signed production package of version 0.4.0, and a normal `pacman -Syu` brought it to 1.0.0. This was the first update from one production version to the next.

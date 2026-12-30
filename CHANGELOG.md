@@ -2,6 +2,8 @@
 
 ## 1.1.0
 
+The [signed update](https://github.com/HaytamElbouhmidi/smarttar/actions/runs/52864517216) passed a clean install and an upgrade from 1.0.0-1 on Arch Linux on December 30, 2026.
+
 - Choose **SmartTar** > **Default app for downloads** > **All supported file types** to open additional formats such as `.7z`, `.rar`, `.flatpakref` and `.jar` with SmartTar. This choice applies to your account and includes Linux programs and shell scripts.
 - Switch back to **Common downloads** to keep the original 14 MIME names, or choose **Restore previous defaults** to return to your earlier apps.
 - Run `smarttar --setup-all` to opt in from the terminal. Running `smarttar --setup` again keeps that choice. Otherwise it sets up common downloads.

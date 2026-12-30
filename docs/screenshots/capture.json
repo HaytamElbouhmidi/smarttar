@@ -1,12 +1,12 @@
 {
-  "capture_helper_version": "1.0.0",
-  "smarttar_version": "1.0.0",
-  "captured_utc": "2026-12-23T20:00:22+00:00",
-  "source_revision": "a1e72dca6dda4995a7b4c5ef81ca179f8a7b4958",
-  "operating_system": "Ubuntu 24.04.5 LTS",
-  "kdialog": "kdialog 23.08.5",
-  "window_manager": "kwin_x11",
-  "windows_answered": 20,
+  "capture_helper_version": "1.1.0",
+  "smarttar_version": "1.1.0",
+  "captured_utc": "2026-12-30T23:43:40+00:00",
+  "source_revision": "24da740e2a9ba5be2e3da2ec1568bb341d8e7c9a",
+  "operating_system": "Arch Linux",
+  "kdialog": "kdialog 26.12.0",
+  "window_manager": "openbox",
+  "windows_answered": 23,
   "file_types_that_open_with_smarttar": {
     "example.AppImage": "application/vnd.appimage",
     "example.deb": "application/vnd.debian.binary-package",
@@ -24,66 +24,73 @@
   "screenshots": [
     {
       "file": "01-install.png",
-      "width": 494,
-      "height": 224,
-      "sha256": "e3d8d98a078d6ff7095ea3458d8f9b9a3bf3e62e3f3db7b16dc8482477f55aac",
+      "width": 468,
+      "height": 209,
+      "sha256": "71b65a640d4bc41c7f176ff377d561ae17aca8a9d29d6c7a6b6755b010dbcd6d",
       "caption": "SmartTar shows the name and version and asks before it installs anything."
     },
     {
       "file": "02-installed.png",
-      "width": 528,
-      "height": 205,
-      "sha256": "0fad5d0eb1f6685f2a6ba725eb68c7c162753ae4b92d76dc89692146a09a3ccc",
+      "width": 500,
+      "height": 191,
+      "sha256": "fb6dfd5a328f8ff9c3e7cb3c6043951b4296b9ef4410ee29b3f4ea21c773b632",
       "caption": "The app is in the menu and can be opened right away."
     },
     {
       "file": "03-more-options.png",
-      "width": 520,
-      "height": 290,
-      "sha256": "d24ae5ef4edf15c17512b98c5d5e9efbef7389976fe1c100d68b9f4f938a039d",
+      "width": 522,
+      "height": 289,
+      "sha256": "456f19404851dc5f64e15e1b7b7e522388b22518203df6e9805eda287eb7d72e",
       "caption": "More options for people who want to look inside first."
     },
     {
       "file": "04-update.png",
-      "width": 456,
-      "height": 186,
-      "sha256": "67f6d951a15f5077251ae3507c12b7187dccf0e01197b934ac63d77f2ff0c221",
+      "width": 433,
+      "height": 173,
+      "sha256": "0e89e5fb038f63733a5507bf73189ee6c838bb2a3120ac3ab90d280ce08da3e7",
       "caption": "A newer download updates the installed app."
     },
     {
       "file": "05-windows-download.png",
-      "width": 525,
-      "height": 300,
-      "sha256": "6c8601a8015485befcde7d640f2a2de91fda349e591ee3e9935d9963904661b8",
+      "width": 498,
+      "height": 281,
+      "sha256": "e408b2b62b931ce96aa197420c5c4d4be9ef42254fe6d60268aae1eaad6f7a55",
       "caption": "Downloads for other systems get a clear explanation."
     },
     {
       "file": "06-unpack.png",
-      "width": 521,
-      "height": 243,
-      "sha256": "3b9d68b8c933fc45e30a2d229e0b0159dec5b26bdd188b7741ac472f14b05e08",
+      "width": 493,
+      "height": 227,
+      "sha256": "7b1242ed9688f69351a8bd1ccae4d6f8cf434d77d752ddc5e8d24f40247364d2",
       "caption": "Downloads without an app are unpacked into a new folder."
     },
     {
       "file": "07-home.png",
-      "width": 520,
-      "height": 290,
-      "sha256": "0f60816a85576e36f1b47c659b7b8690e7fca84748bec107fc0c87049e17f50f",
+      "width": 522,
+      "height": 289,
+      "sha256": "574325d52d1ea45898624ed1f3f43188aa3e8fb2d0759e796ec9521d2f2b432b",
       "caption": "The SmartTar window from the app menu."
     },
     {
       "file": "08-my-apps.png",
-      "width": 520,
-      "height": 262,
-      "sha256": "183c1ce1d0f7ad8b6d5cd738255b91f41217429c5fe9cd214f54961e061f20e0",
+      "width": 522,
+      "height": 297,
+      "sha256": "ebb99cf3053be612571048849c779c0a69548f4846036844faccca723a328920",
       "caption": "Every app that was installed with SmartTar."
     },
     {
       "file": "09-one-app.png",
-      "width": 520,
-      "height": 290,
-      "sha256": "34fa746059cfa8275f397b548950e9a9ba29c7dab6072bd0f8afda0244310107",
+      "width": 522,
+      "height": 325,
+      "sha256": "e82247457bc91cd41b8dea0ac218ade2be523f1a34d8cabe0fe82393b86e586f",
       "caption": "Open an app, put it on the desktop or remove it."
+    },
+    {
+      "file": "10-defaults.png",
+      "width": 522,
+      "height": 351,
+      "sha256": "89d520a6ad60b9e94210143378dd4639046482dd1d402cae6f32fb67938f104a",
+      "caption": "Choose which downloads open with SmartTar for this account."
     }
   ]
 }

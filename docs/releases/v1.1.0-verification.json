@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "application_version": "1.1.0",
+  "package_version": "1.1.0-1",
+  "verification_date": "2026-12-30",
+  "evidence_kind": "Summary of workflow records and the signed public release manifest",
+  "source_commit": "24da740e2a9ba5be2e3da2ec1568bb341d8e7c9a",
+  "release_tag": "v1.1.0",
+  "distribution_commit": "a46640561a8436e073768f806428ada85e6cfa39",
+  "repository_server": "https://raw.githubusercontent.com/HaytamElbouhmidi/smarttar/packages/any",
+  "signing_fingerprint": "89EFC028E6A2EF984615453D47B7FD7E5F99031F",
+  "package": "smarttar-1.1.0-1-any.pkg.tar.zst",
+  "package_sha256": "0f12b5e51d43eb9f90f8d5f7b6de2596e1367e53b77a27fb2b60dab9d4e8a9e9",
+  "verification_workflow": "https://github.com/HaytamElbouhmidi/smarttar/actions/runs/52864517216",
+  "verification_workflow_commit": "24da740e2a9ba5be2e3da2ec1568bb341d8e7c9a",
+  "verification_workflow_conclusion": "success",
+  "checks": {
+    "public_https_database_signature": true,
+    "public_https_package_signature": true,
+    "public_https_release_manifest_signature": true,
+    "clean_install_using_repository_setup_helper": true,
+    "real_runtime_dependencies_present": [
+      "python",
+      "kdialog",
+      "xdg-utils",
+      "libarchive",
+      "hicolor-icon-theme"
+    ],
+    "pacman_package_file_check": {
+      "total_files": 23,
+      "missing_files": 0
+    },
+    "normal_user_migration_and_repeat_migration_passed": true,
+    "existing_apps_shortcuts_preferences_and_rollback_record_preserved": true,
+    "legacy_program_backed_up": true,
+    "production_upgrade": {
+      "from": "1.0.0-1",
+      "to": "1.1.0-1",
+      "command": "pacman -Syu",
+      "passed": true
+    },
+    "synthetic_upgrade": {
+      "from": "0.3.0-1 synthetic fixture",
+      "to": "1.1.0-1",
+      "command": "pacman -Syu",
+      "isolated_root": true
+    },
+    "tampered_package_rejected": true,
+    "unsigned_package_rejected": true,
+    "tampered_database_rejected": true
+  },
+  "scope": {
+    "environment": "Disposable Arch Linux container on GitHub Actions",
+    "virtual_kde_walkthrough": "https://github.com/HaytamElbouhmidi/smarttar/actions/runs/52864140834",
+    "native_cachyos_kde_plasma_desk_desktop": "Not tested on physical hardware",
+    "steam_deck": "Not tested",
+    "third_party_apps_receive_updates_from_this_repository": false
+  },
+  "verification_artifact": {
+    "name": "smarttar-release-verification",
+    "id": 18288515364,
+    "sha256": "33473a1a1f9ed544d21afa6a4242da67997adf21402bb13912909e0b704ac49e",
+    "expires_at": "2027-01-29T23:46:11Z"
+  }
+}
